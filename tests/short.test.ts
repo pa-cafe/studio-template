@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {describe, expect, it} from 'vitest';
 import {z} from 'zod';
-import {cueAt, mediaFiles, parseShort, parseTheme, splitCaption, subtitleCues, summarize, timeline, toSrt, type Short} from '../src/spec';
+import {cueAt, mediaFiles, parseShort, parseTheme, repoUrl, splitCaption, subtitleCues, summarize, TEMPLATE_REPO, timeline, toSrt, type Short} from '../src/spec';
 
 const json = (file: string) => JSON.parse(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
 const short = (beats: unknown[], extra: Record<string, unknown> = {}): Short => {
@@ -113,6 +113,13 @@ describe('summary.json', () => {
 
   it('describes the file it summarises', () => {
     expect(summary).toMatchObject({version: 1, title: 'Test', video: 'short.mp4', subtitles: 'subtitles.srt', width: 1080, height: 1920, fps: 30, frames: 225});
+  });
+
+  it('reports the origin as a web URL and never a path on this computer', () => {
+    expect(repoUrl('https://github.com/someone/my-short.git')).toBe('https://github.com/someone/my-short');
+    expect(repoUrl('git@github.com:someone/my-short.git')).toBe('https://github.com/someone/my-short');
+    expect(repoUrl('/home/me/studio-template')).toBe(TEMPLATE_REPO);
+    expect(repoUrl('')).toBe(TEMPLATE_REPO);
   });
 
   it('leaves scriptRevision null when no A-roll from the cafe says which script it played', () => {

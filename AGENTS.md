@@ -15,7 +15,7 @@ npm ci
 npm test
 ```
 
-Done when `npm test` passes. The first `npm run render` downloads Chrome Headless Shell once.
+Skip `git clone` if you are already in a clone. Done when `npm test` passes. The first `npm run render` downloads Chrome Headless Shell once, so it needs network access; later renders work offline.
 
 ## 1. Restyle: edit only `theme.json`
 
@@ -30,7 +30,7 @@ Done when `npm test` passes. The first `npm run render` downloads Chrome Headles
 | `font` | CSS font stack; keep a CJK font in it for Chinese or Japanese captions |
 | `radius` | Corner radius of cards and footage, in pixels |
 
-Every colour is `#rrggbb`. Do not edit `src/` to restyle; the layout reads the theme.
+Every colour is `#rrggbb`. Keep `onPrimary` readable on `primary` and `text` readable on `surface`. Do not edit `src/` to restyle; the layout reads the theme.
 
 ## 2. Get the A-roll
 
@@ -44,7 +44,7 @@ The A-roll is the host performing a script, recorded as a silent 1080×1920 MP4.
 
   It writes `public/aroll.mp4` and `public/aroll.json` and prints `{ sha256, frames, durationSec, width, height, fps, framesSha256 }` as its last stdout line. Errors go to stderr with exit 1 and leave no file: an expired bundle means "call studio_bundle again"; a SHA-256 mismatch means "download a fresh bundle, do not edit it"; a missing Chrome means pass `--chrome <path>`. Other flags: `--out`, `--stage-url`, `--size`, `--frame-hashes`.
 - **From anywhere else:** put any vertical MP4 at `public/aroll.mp4`.
-- **No A-roll yet:** leave `aroll` out of `short.json`. A beats then show a placeholder, so you can check the cut first.
+- **No A-roll yet:** leave `aroll` out of `short.json`. A beats then show a placeholder (a large "A" on the accent colour), so you can check the cut first. A short with no A-roll and no voice is valid.
 
 `public/aroll.json` lists the script's cues (`at`, `until`, `line`). Use them to line A beats up with what the host says.
 

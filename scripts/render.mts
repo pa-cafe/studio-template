@@ -5,7 +5,7 @@ import {mkdir, readFile, rename, rm, stat, writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {bundle} from '@remotion/bundler';
 import {getVideoMetadata, renderMedia, selectComposition} from '@remotion/renderer';
-import {mediaFiles, parseShort, parseTheme, subtitleCues, summarize, TEMPLATE_REPO, timeline, toSrt, type Short} from '../src/spec.ts';
+import {mediaFiles, parseShort, parseTheme, subtitleCues, summarize, repoUrl, timeline, toSrt, type Short} from '../src/spec.ts';
 
 /**
  * npm run render: checks short.json, theme.json and every file they name before anything renders, then writes
@@ -64,7 +64,7 @@ await rename(partial, video);
 const bytes = (await stat(video)).size;
 const sha256 = createHash('sha256').update(await readFile(video)).digest('hex');
 await writeFile(resolve(outDir, 'subtitles.srt'), toSrt(subtitleCues(short), short.fps));
-const summary = summarize({short, video: 'short.mp4', subtitles: 'subtitles.srt', sha256, bytes, repo: git(['remote', 'get-url', 'origin']) || TEMPLATE_REPO, commit: git(['rev-parse', 'HEAD']) || process.env.TEMPLATE_COMMIT || 'unknown', scriptRevision});
+const summary = summarize({short, video: 'short.mp4', subtitles: 'subtitles.srt', sha256, bytes, repo: repoUrl(git(['remote', 'get-url', 'origin'])), commit: git(['rev-parse', 'HEAD']) || process.env.TEMPLATE_COMMIT || 'unknown', scriptRevision});
 await writeFile(resolve(outDir, 'summary.json'), JSON.stringify(summary, null, 2) + '\n');
 console.error(`Wrote ${video}, subtitles.srt and summary.json in ${((performance.now() - started) / 1000).toFixed(1)} s`);
 console.log(JSON.stringify(summary));

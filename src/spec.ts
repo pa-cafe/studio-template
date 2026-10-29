@@ -163,8 +163,18 @@ export function toSrt(cues: Cue[], fps: number): string {
   return cues.map((cue, i) => `${i + 1}\n${stamp(cue.startFrame, fps)} --> ${stamp(cue.endFrame, fps)}\n${cue.text}\n`).join('\n');
 }
 
-/** Where the template lives; a clone without an origin remote reports this. */
+/** Where the template lives; a clone without a web origin reports this. */
 export const TEMPLATE_REPO = 'https://github.com/pa-cafe/studio-template';
+
+/**
+ * The clone's origin as a web URL for summary.json. SSH remotes become https; a local path or anything else becomes
+ * TEMPLATE_REPO, so no path on this computer leaves it and the cafe always gets a URL.
+ */
+export function repoUrl(origin: string): string {
+  const ssh = origin.trim().match(/^git@([^:]+):(.+?)(?:\.git)?$/);
+  const url = ssh ? `https://${ssh[1]}/${ssh[2]}` : origin.trim().replace(/\.git$/, '');
+  return /^https:\/\/[^/\s]+\/[^\s]+$/.test(url) && url.length <= 300 ? url : TEMPLATE_REPO;
+}
 
 export type Summary = {
   version: 1;
