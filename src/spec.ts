@@ -176,11 +176,30 @@ export function repoUrl(origin: string): string {
   return /^https:\/\/[^/\s]+\/[^\s]+$/.test(url) && url.length <= 300 ? url : TEMPLATE_REPO;
 }
 
+/**
+ * The largest preview the cafe keeps: studio_update's preview.bytes and a message attachment both stop at 10 MiB
+ * (PREVIEW_MAX_BYTES and ATTACHMENT_MAX_BYTES in the cafe).
+ */
+export const PREVIEW_MAX_BYTES = 10 * 1024 * 1024;
+export const PREVIEW = {width: 720, height: 1280, audioKbps: 96, maxVideoKbps: 2500, minVideoKbps: 150};
+
+/**
+ * Video bitrate for the preview's `attempt`-th encode (0 first): what fits 90% of the limit over the short's length,
+ * at most maxVideoKbps, three quarters of that on each retry. Null when even the floor would not fit.
+ */
+export function previewKbps(durationSec: number, attempt = 0): number | null {
+  const fits = PREVIEW_MAX_BYTES * .9 * 8 / durationSec / 1000 - PREVIEW.audioKbps;
+  const kbps = Math.floor(Math.min(PREVIEW.maxVideoKbps, fits) * .75 ** attempt);
+  return kbps >= PREVIEW.minVideoKbps ? kbps : null;
+}
+
 export type Summary = {
   version: 1;
   title: string;
   video: string;
   subtitles: string;
+  /** A smaller copy of the video for the cafe: attach it to a message and pass `preview` to studio_update. */
+  previewFile: string;
   width: number;
   height: number;
   fps: number;
@@ -190,9 +209,11 @@ export type Summary = {
   /** The `template` and `storyboard` of studio_update. */
   template: {repo: string; commit: string};
   storyboard: {id: string; roll: 'A' | 'B'; caption: string; seconds: number}[];
+  /** The `preview` of studio_update. */
+  preview: {sha256: string; bytes: number};
 };
 
-export function summarize(input: {short: Short; video: string; subtitles: string; sha256: string; bytes: number; repo: string; commit: string; scriptRevision: number | null}): Summary {
+export function summarize(input: {short: Short; video: string; subtitles: string; sha256: string; bytes: number; repo: string; commit: string; scriptRevision: number | null; preview: {file: string; sha256: string; bytes: number}}): Summary {
   const {short} = input;
   const plan = timeline(short);
   return {
@@ -200,6 +221,7 @@ export function summarize(input: {short: Short; video: string; subtitles: string
     title: short.title,
     video: input.video,
     subtitles: input.subtitles,
+    previewFile: input.preview.file,
     width: WIDTH,
     height: HEIGHT,
     fps: short.fps,
@@ -207,5 +229,6 @@ export function summarize(input: {short: Short; video: string; subtitles: string
     output: {sha256: input.sha256, bytes: input.bytes, durationSec: plan.seconds, templateCommit: input.commit, scriptRevision: input.scriptRevision},
     template: {repo: input.repo, commit: input.commit},
     storyboard: plan.beats.map((beat) => ({id: beat.id, roll: beat.roll, caption: beat.caption, seconds: beat.seconds})),
+    preview: {sha256: input.preview.sha256, bytes: input.preview.bytes},
   };
 }

@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {describe, expect, it} from 'vitest';
 import {z} from 'zod';
-import {cueAt, mediaFiles, parseShort, parseTheme, repoUrl, splitCaption, subtitleCues, summarize, TEMPLATE_REPO, timeline, toSrt, type Short} from '../src/spec';
+import {cueAt, mediaFiles, parseShort, parseTheme, PREVIEW, PREVIEW_MAX_BYTES, previewKbps, repoUrl, splitCaption, subtitleCues, summarize, TEMPLATE_REPO, timeline, toSrt, type Short} from '../src/spec';
 
 const json = (file: string) => JSON.parse(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
 const short = (beats: unknown[], extra: Record<string, unknown> = {}): Short => {
@@ -101,18 +101,20 @@ describe('summary.json', () => {
   const output = z.strictObject({sha256, bytes: z.number().int().positive(), durationSec: z.number().positive().max(3600), templateCommit: commit, scriptRevision: z.number().int().positive()});
   const storyboard = z.array(z.strictObject({id: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,149}$/), roll: z.enum(['A', 'B']), caption: z.string().trim().max(200), seconds: z.number().positive().max(90)})).max(60);
   const template = z.strictObject({repo: z.string().url().max(300), commit});
+  const preview = z.strictObject({sha256, bytes: z.number().int().positive().max(10 * 1024 * 1024)});
 
   const value = short([a('hook', 3), b('point', 4.5)]);
-  const summary = summarize({short: value, video: 'short.mp4', subtitles: 'subtitles.srt', sha256: 'a'.repeat(64), bytes: 1234, repo: 'https://github.com/pa-cafe/studio-template', commit: 'abcdef1234567', scriptRevision: 7});
+  const summary = summarize({short: value, video: 'short.mp4', subtitles: 'subtitles.srt', sha256: 'a'.repeat(64), bytes: 1234, repo: 'https://github.com/pa-cafe/studio-template', commit: 'abcdef1234567', scriptRevision: 7, preview: {file: 'preview.mp4', sha256: 'b'.repeat(64), bytes: 456789}});
 
   it('carries what studio_stage and studio_update take, unchanged', () => {
     expect(output.parse(summary.output)).toEqual({sha256: 'a'.repeat(64), bytes: 1234, durationSec: 7.5, templateCommit: 'abcdef1234567', scriptRevision: 7});
     expect(storyboard.parse(summary.storyboard)).toEqual([{id: 'hook', roll: 'A', caption: 'hook line.', seconds: 3}, {id: 'point', roll: 'B', caption: 'point line.', seconds: 4.5}]);
     expect(template.parse(summary.template)).toEqual({repo: 'https://github.com/pa-cafe/studio-template', commit: 'abcdef1234567'});
+    expect(preview.parse(summary.preview)).toEqual({sha256: 'b'.repeat(64), bytes: 456789});
   });
 
   it('describes the file it summarises', () => {
-    expect(summary).toMatchObject({version: 1, title: 'Test', video: 'short.mp4', subtitles: 'subtitles.srt', width: 1080, height: 1920, fps: 30, frames: 225});
+    expect(summary).toMatchObject({version: 1, title: 'Test', video: 'short.mp4', subtitles: 'subtitles.srt', previewFile: 'preview.mp4', width: 1080, height: 1920, fps: 30, frames: 225});
   });
 
   it('reports the origin as a web URL and never a path on this computer', () => {
@@ -123,7 +125,30 @@ describe('summary.json', () => {
   });
 
   it('leaves scriptRevision null when no A-roll from the cafe says which script it played', () => {
-    const local = summarize({short: value, video: 'short.mp4', subtitles: 'subtitles.srt', sha256: 'a'.repeat(64), bytes: 1, repo: 'https://example.com/x', commit: 'abcdef1', scriptRevision: null});
+    const local = summarize({short: value, video: 'short.mp4', subtitles: 'subtitles.srt', sha256: 'a'.repeat(64), bytes: 1, repo: 'https://example.com/x', commit: 'abcdef1', scriptRevision: null, preview: {file: 'preview.mp4', sha256: 'b'.repeat(64), bytes: 1}});
     expect(local.output.scriptRevision).toBeNull();
+  });
+});
+
+describe('preview', () => {
+  it('uses the cafe limit for studio_update previews and message attachments', () => {
+    expect(PREVIEW_MAX_BYTES).toBe(10 * 1024 * 1024);
+    expect(PREVIEW).toMatchObject({width: 720, height: 1280});
+  });
+
+  it('picks a bitrate whose video and audio fit under the limit for any length a short may have', () => {
+    for (const seconds of [1, 24, 30, 60, 90, 180]) {
+      const kbps = previewKbps(seconds)!;
+      expect(kbps).toBeGreaterThanOrEqual(PREVIEW.minVideoKbps);
+      expect(kbps).toBeLessThanOrEqual(PREVIEW.maxVideoKbps);
+      expect((kbps + PREVIEW.audioKbps) * 1000 / 8 * seconds).toBeLessThan(PREVIEW_MAX_BYTES * .9 + 1);
+    }
+    expect(previewKbps(24)).toBe(PREVIEW.maxVideoKbps);
+  });
+
+  it('lowers the bitrate on each retry and gives up when nothing fits', () => {
+    expect(previewKbps(180, 1)!).toBeLessThan(previewKbps(180, 0)!);
+    expect(previewKbps(180, 10)).toBeNull();
+    expect(previewKbps(3600)).toBeNull();
   });
 });

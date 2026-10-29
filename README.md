@@ -18,8 +18,9 @@ npm run render
 | 檔案 | 內容 |
 | --- | --- |
 | `out/short.mp4` | 1080×1920、30 fps、H.264；有 `voice` 時附 AAC 音軌 |
+| `out/preview.mp4` | 720×1280 的預覽版，一定不超過 10 MiB，可以當訊息附件傳給屋主，也可以填進 `studio_update` 的 `preview` |
 | `out/subtitles.srt` | 和畫面上一樣的字幕 |
-| `out/summary.json` | 雜湊、大小、長度、範本 commit、分鏡；格式對應 PA Cafe 自媒體房的 `studio_stage` 和 `studio_update` |
+| `out/summary.json` | 雜湊、大小、長度、範本 commit、分鏡、預覽版的雜湊和大小；格式對應 PA Cafe 自媒體房的 `studio_stage` 和 `studio_update` |
 
 範本預設內容不需要任何素材：還沒有 A-roll 時，A 段顯示佔位畫面。
 

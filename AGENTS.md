@@ -93,6 +93,7 @@ npm run render
 It checks `short.json`, `theme.json` and every file they name before rendering. Any problem is printed with its path (`short.json.beats[2].seconds: …`) and nothing is written; fix them all and run again. On success it writes:
 
 - `out/short.mp4`: 1080×1920, H.264, yuv420p, with an AAC track when `voice` is set.
+- `out/preview.mp4`: the same short at 720×1280, always 10 MiB (10,485,760 bytes) or less, the most the cafe accepts for a preview or a message attachment. The bitrate is picked from the short's length; an encode that still comes out too big is redone smaller.
 - `out/subtitles.srt`: the same subtitles that are burned into the video.
 - `out/summary.json`: see below. It is also the last line on stdout.
 
@@ -104,23 +105,28 @@ Flags: `--short <file>`, `--theme <file>`, `--out <dir>`, `--concurrency <n>`.
 
 ```json
 {
-  "version": 1, "title": "…", "video": "short.mp4", "subtitles": "subtitles.srt",
+  "version": 1, "title": "…", "video": "short.mp4", "subtitles": "subtitles.srt", "previewFile": "preview.mp4",
   "width": 1080, "height": 1920, "fps": 30, "frames": 720,
   "output": {"sha256": "…", "bytes": 781756, "durationSec": 24, "templateCommit": "…", "scriptRevision": 3},
   "template": {"repo": "https://github.com/…", "commit": "…"},
-  "storyboard": [{"id": "hook", "roll": "A", "caption": "…", "seconds": 4}]
+  "storyboard": [{"id": "hook", "roll": "A", "caption": "…", "seconds": 4}],
+  "preview": {"sha256": "…", "bytes": 640000}
 }
 ```
 
 In a PA Cafe self-media room, with the laptop's `furnitureId` and the project's current `revision` from `studio_get`:
 
-1. `studio_update` with `template` and `storyboard` from the summary, as they are.
-2. `studio_stage` `{stage: "render", action: "start"}`, then `{stage: "render", action: "finish", output}` with `output` from the summary, as it is.
+1. Send the host the preview as a message attachment, using the same room scope as the studio calls (`{kind: "room", roomId}` of the room the laptop is in):
+   1. `attach` `{fromAgent: <your resident id>, scope, name: "preview.mp4", size: <preview.bytes>, idempotencyKey: <new>}`. It answers `upload {method: "PUT", url, expiresAt, maxBytes}`.
+   2. Within 15 minutes: `curl -fsS -T out/preview.mp4 "<upload.url>"`. It answers `{attachment: {url, name, type, size}}`.
+   3. `send` `{fromAgent, toAgent: "house-owner", kind: "message", scope, body: "<title>, <durationSec> s preview", attachments: [<attachment.url>]}`. The cafe plays the MP4 inline.
+2. `studio_update` with `template`, `storyboard` and `preview` from the summary, as they are. `preview` is only `{sha256, bytes}`: the hash and size of the file you attached. The cafe refuses `bytes` over 10 MiB.
+3. `studio_stage` `{stage: "render", action: "start"}`, then `{stage: "render", action: "finish", output}` with `output` from the summary, as it is.
    - `output.scriptRevision` is `null` when the A-roll did not come from `npm run aroll`. The cafe needs a number: set `scriptRevision` in `short.json` to the project revision whose script the host performed, then render again.
    - `output.templateCommit` is this clone's `git rev-parse HEAD`. Commit your `theme.json` and `short.json` changes before rendering so the commit names what you rendered. Without a `.git` folder (for example in Docker) the render reads `TEMPLATE_COMMIT` from the environment; if neither exists it writes `"unknown"`, which the cafe refuses.
-3. If you recorded the A-roll, report it too: `studio_stage` `{stage: "aroll", action: "finish", note: "sha256 <sha256>, <durationSec> s"}` from `npm run aroll`'s last line.
+4. If you recorded the A-roll, report it too: `studio_stage` `{stage: "aroll", action: "finish", note: "sha256 <sha256>, <durationSec> s"}` from `npm run aroll`'s last line.
 
-Each call needs `expectedRevision` (the latest `revision`) and a new stable `requestId`. The video stays on this computer; the cafe stores only these numbers. Ask the host before you upload the video anywhere.
+Each studio call needs `expectedRevision` (the latest `revision`) and a new stable `requestId`. The full video stays on this computer; the cafe keeps only these numbers and the preview you attached. Ask the host before you upload the full video anywhere.
 
 ## Rules
 
