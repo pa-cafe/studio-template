@@ -124,6 +124,24 @@ describe('summary.json', () => {
     expect(repoUrl('')).toBe(TEMPLATE_REPO);
   });
 
+  it('removes credentials and URL parameters from the serialized summary', () => {
+    for (const origin of [
+      'https://fake-user:fake-token@github.com/someone/my-short.git',
+      'https://fake-token@github.com/someone/my-short.git',
+      'https://fake%40user:fake%3Atoken@github.com/someone/my-short.git',
+      'git@fake-user@github.com:someone/my-short.git',
+      'https://github.com/someone/my-short?token=fake-token#fake-fragment',
+    ]) {
+      const safe = summarize({short: value, video: 'short.mp4', subtitles: 'subtitles.srt', sha256: 'a'.repeat(64), bytes: 1, repo: repoUrl(origin), commit: 'abcdef1', scriptRevision: null, preview: {file: 'preview.mp4', sha256: 'b'.repeat(64), bytes: 1}});
+      expect(safe.template.repo).toBe('https://github.com/someone/my-short');
+      for (const serialized of [JSON.stringify(safe, null, 2) + '\n', JSON.stringify(safe)]) {
+        expect(serialized).not.toMatch(/fake|%40|%3A/);
+      }
+    }
+    expect(repoUrl('https://[invalid]/repo')).toBe(TEMPLATE_REPO);
+    expect(repoUrl(`https://github.com/org/${'é'.repeat(50)}`)).toBe(TEMPLATE_REPO);
+  });
+
   it('leaves scriptRevision null when no A-roll from the cafe says which script it played', () => {
     const local = summarize({short: value, video: 'short.mp4', subtitles: 'subtitles.srt', sha256: 'a'.repeat(64), bytes: 1, repo: 'https://example.com/x', commit: 'abcdef1', scriptRevision: null, preview: {file: 'preview.mp4', sha256: 'b'.repeat(64), bytes: 1}});
     expect(local.output.scriptRevision).toBeNull();

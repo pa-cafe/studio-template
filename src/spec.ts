@@ -173,7 +173,18 @@ export const TEMPLATE_REPO = 'https://github.com/pa-cafe/studio-template';
 export function repoUrl(origin: string): string {
   const ssh = origin.trim().match(/^git@([^:]+):(.+?)(?:\.git)?$/);
   const url = ssh ? `https://${ssh[1]}/${ssh[2]}` : origin.trim().replace(/\.git$/, '');
-  return /^https:\/\/[^/\s]+\/[^\s]+$/.test(url) && url.length <= 300 ? url : TEMPLATE_REPO;
+  if (!/^https:\/\/[^/\s]+\/[^\s]+$/.test(url) || url.length > 300) return TEMPLATE_REPO;
+  try {
+    const parsed = new URL(url);
+    parsed.username = '';
+    parsed.password = '';
+    parsed.search = '';
+    parsed.hash = '';
+    const sanitized = parsed.toString();
+    return sanitized.length <= 300 ? sanitized : TEMPLATE_REPO;
+  } catch {
+    return TEMPLATE_REPO;
+  }
 }
 
 /**
