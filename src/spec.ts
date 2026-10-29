@@ -181,10 +181,10 @@ export function repoUrl(origin: string): string {
  * (PREVIEW_MAX_BYTES and ATTACHMENT_MAX_BYTES in the cafe).
  */
 export const PREVIEW_MAX_BYTES = 10 * 1024 * 1024;
-export const PREVIEW = {width: 720, height: 1280, audioKbps: 96, maxVideoKbps: 2500, minVideoKbps: 150};
+export const PREVIEW = {width: 720, height: 1280, crf: 26, audioKbps: 96, maxVideoKbps: 2500, minVideoKbps: 150};
 
 /**
- * Video bitrate for the preview's `attempt`-th encode (0 first): what fits 90% of the limit over the short's length,
+ * Video bitrate cap for the preview's `attempt`-th encode (0 first): what fits 90% of the limit over the short's length,
  * at most maxVideoKbps, three quarters of that on each retry. Null when even the floor would not fit.
  */
 export function previewKbps(durationSec: number, attempt = 0): number | null {
