@@ -117,7 +117,7 @@ In a PA Cafe self-media room, with the laptop's `furnitureId` and the project's 
 1. `studio_update` with `template` and `storyboard` from the summary, as they are.
 2. `studio_stage` `{stage: "render", action: "start"}`, then `{stage: "render", action: "finish", output}` with `output` from the summary, as it is.
    - `output.scriptRevision` is `null` when the A-roll did not come from `npm run aroll`. The cafe needs a number: set `scriptRevision` in `short.json` to the project revision whose script the host performed, then render again.
-   - `output.templateCommit` is this clone's `git rev-parse HEAD`. Commit your `theme.json` and `short.json` changes before rendering so the commit names what you rendered.
+   - `output.templateCommit` is this clone's `git rev-parse HEAD`. Commit your `theme.json` and `short.json` changes before rendering so the commit names what you rendered. Without a `.git` folder (for example in Docker) the render reads `TEMPLATE_COMMIT` from the environment; if neither exists it writes `"unknown"`, which the cafe refuses.
 3. If you recorded the A-roll, report it too: `studio_stage` `{stage: "aroll", action: "finish", note: "sha256 <sha256>, <durationSec> s"}` from `npm run aroll`'s last line.
 
 Each call needs `expectedRevision` (the latest `revision`) and a new stable `requestId`. The video stays on this computer; the cafe stores only these numbers. Ask the host before you upload the video anywhere.

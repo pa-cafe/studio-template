@@ -64,7 +64,7 @@ await rename(partial, video);
 const bytes = (await stat(video)).size;
 const sha256 = createHash('sha256').update(await readFile(video)).digest('hex');
 await writeFile(resolve(outDir, 'subtitles.srt'), toSrt(subtitleCues(short), short.fps));
-const summary = summarize({short, video: 'short.mp4', subtitles: 'subtitles.srt', sha256, bytes, repo: git(['remote', 'get-url', 'origin']) || TEMPLATE_REPO, commit: git(['rev-parse', 'HEAD']) || 'unknown', scriptRevision});
+const summary = summarize({short, video: 'short.mp4', subtitles: 'subtitles.srt', sha256, bytes, repo: git(['remote', 'get-url', 'origin']) || TEMPLATE_REPO, commit: git(['rev-parse', 'HEAD']) || process.env.TEMPLATE_COMMIT || 'unknown', scriptRevision});
 await writeFile(resolve(outDir, 'summary.json'), JSON.stringify(summary, null, 2) + '\n');
 console.error(`Wrote ${video}, subtitles.srt and summary.json in ${((performance.now() - started) / 1000).toFixed(1)} s`);
 console.log(JSON.stringify(summary));

@@ -1,4 +1,4 @@
-# Renders the short on Linux: docker build -t studio-template . && docker run --rm -v "$PWD/out:/app/out" studio-template
+# Renders the short on Linux: docker build -t studio-template . && docker run --rm -e TEMPLATE_COMMIT=$(git rev-parse HEAD) -v "$PWD/out:/app/out" studio-template
 FROM node:24-bookworm-slim
 # Chrome Headless Shell's libraries (per remotion.dev/docs/docker) and CJK fonts for the subtitles.
 RUN apt-get update && apt-get install -y --no-install-recommends \
