@@ -1,0 +1,14 @@
+{
+  "channel": {"name": "My Channel", "tag": "Shorts"},
+  "colors": {
+    "primary": "#e0703a",
+    "background": "#f5efe6",
+    "surface": "#fffdf9",
+    "text": "#2b211b",
+    "onPrimary": "#ffffff",
+    "caption": "#1f1a16",
+    "onCaption": "#fffdf9"
+  },
+  "font": "\"Noto Sans TC\", \"Noto Sans CJK TC\", \"PingFang TC\", \"Microsoft JhengHei\", sans-serif",
+  "radius": 28
+}

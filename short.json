@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "title": "三十秒做出第一支直式短片",
+  "fps": 30,
+  "beats": [
+    {"id": "hook", "roll": "A", "caption": "嗨！今天用三十秒，教你做出第一支直式短片。", "seconds": 4},
+    {"id": "theme", "roll": "B", "caption": "先打開 theme.json，換上你的頻道名稱和主色。", "seconds": 4,
+      "broll": {"kind": "title", "kicker": "第一步", "text": "換上你的頻道顏色"}},
+    {"id": "one-file", "roll": "A", "caption": "換皮只改這一個檔案，版面不用動。", "seconds": 3},
+    {"id": "three-files", "roll": "B", "caption": "short.json 安排每一段播主播還是補充畫面。素材都放在 public 資料夾。", "seconds": 6,
+      "broll": {"kind": "points", "title": "一支短片三個地方", "items": ["theme.json 決定長相", "short.json 安排段落", "public/ 放你的素材"]}},
+    {"id": "handoff", "roll": "A", "caption": "主播畫面錄好以後，交給你的剪輯師。", "seconds": 4},
+    {"id": "render", "roll": "B", "caption": "一個命令，算出影片、字幕和摘要。", "seconds": 3,
+      "broll": {"kind": "title", "kicker": "最後", "text": "npm run render"}}
+  ]
+}

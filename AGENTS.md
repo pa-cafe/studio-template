@@ -1,0 +1,129 @@
+# Editing a short with this template
+
+You are the editor. The host has recorded (or will record) an A-roll; you cut it together with B-roll into one vertical 1080×1920 short, render it on this computer, and report the result. Everything runs here. Nothing is uploaded except the small summary you report.
+
+Read this file top to bottom once. Each step says what to run and how you know it worked.
+
+## 0. Set up
+
+Needs Node 24 or newer, git, and about 1 GB of disk for Remotion's headless Chrome. `npm run aroll` also needs Google Chrome and ffmpeg.
+
+```sh
+git clone https://github.com/pa-cafe/studio-template my-short
+cd my-short
+npm ci
+npm test
+```
+
+Done when `npm test` passes. The first `npm run render` downloads Chrome Headless Shell once.
+
+## 1. Restyle: edit only `theme.json`
+
+| Field | Meaning |
+| --- | --- |
+| `channel.name` | Channel name, shown on the B-roll header and on the A-roll corner badge |
+| `channel.tag` | Hashtag over the header, without `#` (default `Shorts`) |
+| `colors.primary` | Accent: badges, numbers, tag bars, the placeholder host |
+| `colors.background` / `surface` / `text` | Page, cards, card text |
+| `colors.onPrimary` | Text on the accent |
+| `colors.caption` / `onCaption` | Subtitle band and its text |
+| `font` | CSS font stack; keep a CJK font in it for Chinese or Japanese captions |
+| `radius` | Corner radius of cards and footage, in pixels |
+
+Every colour is `#rrggbb`. Do not edit `src/` to restyle; the layout reads the theme.
+
+## 2. Get the A-roll
+
+The A-roll is the host performing a script, recorded as a silent 1080×1920 MP4.
+
+- **From a PA Cafe self-media room:** call the cafe operation `studio_bundle` with the laptop's `furnitureId` and save the response as `bundle.json` (the whole response or its `bundle` field). Within 30 minutes run:
+
+  ```sh
+  npm run aroll -- --bundle bundle.json
+  ```
+
+  It writes `public/aroll.mp4` and `public/aroll.json` and prints `{ sha256, frames, durationSec, width, height, fps, framesSha256 }` as its last stdout line. Errors go to stderr with exit 1 and leave no file: an expired bundle means "call studio_bundle again"; a SHA-256 mismatch means "download a fresh bundle, do not edit it"; a missing Chrome means pass `--chrome <path>`. Other flags: `--out`, `--stage-url`, `--size`, `--frame-hashes`.
+- **From anywhere else:** put any vertical MP4 at `public/aroll.mp4`.
+- **No A-roll yet:** leave `aroll` out of `short.json`. A beats then show a placeholder, so you can check the cut first.
+
+`public/aroll.json` lists the script's cues (`at`, `until`, `line`). Use them to line A beats up with what the host says.
+
+## 3. Write `short.json`
+
+```json
+{
+  "version": 1,
+  "title": "What this short is about",
+  "fps": 30,
+  "aroll": "aroll.mp4",
+  "voice": "voice.m4a",
+  "beats": [
+    {"id": "hook", "roll": "A", "caption": "First line the host says.", "seconds": 3},
+    {"id": "tip-1", "roll": "B", "caption": "Narration over the B-roll.", "seconds": 4,
+      "broll": {"kind": "title", "kicker": "Tip 1", "text": "Big words on a card"}}
+  ]
+}
+```
+
+- Paths (`aroll`, `voice`, `broll.src`) are inside `public/`. Write `"aroll.mp4"`, not `"public/aroll.mp4"`.
+- Beats play in order, end to end. The short is exactly the sum of `seconds`. Keep it at 30 seconds or less for a Short; the limit is 180.
+- `id`: letters, digits, `-`, `_`; unique. `caption`: up to 200 characters, shown as subtitles; sentences ending in 。！？ (or `. ! ?` before a space) become separate subtitles inside the beat. An empty caption shows no subtitle.
+- **A beat** plays the A-roll from where the previous A beat stopped. Add `"from": <seconds>` to start somewhere else. The render refuses if the A beats need more A-roll than the file has.
+- **B beat** needs `broll`, one of:
+
+  | `kind` | Fields | Picture |
+  | --- | --- | --- |
+  | `title` | `text`, optional `kicker` | A card with big text |
+  | `points` | `items` (1–5), optional `title` | A numbered list that builds line by line |
+  | `image` | `src`, optional `aspect` (default 16/9), `focus`, `tags` | A still, with optional camera moves |
+  | `video` | `src`, optional `aspect`, `trimBefore` (s), `playbackRate`, `focus`, `tags` | Muted footage; it must last the whole beat |
+
+  `focus` is a list of `{at, x, y, zoom}`: from `at` seconds into the beat the camera eases to point `x`, `y` (0–1) at `zoom` (1–4). `tags` is a list of `{text, kicker?, at?}` labels that slide in over the picture.
+- `voice` (optional) is the narration track: the host's own recording or a TTS file you made. The template has no TTS. It plays from 0 and is cut at the end of the short; the video always has the short's length.
+- `scriptRevision` (optional) is the cafe project's revision. Leave it out when `public/aroll.json` exists; the render reads it from there.
+
+Preview while editing: `npm run studio` opens Remotion Studio on `short.json` and `theme.json`.
+
+## 4. Render
+
+```sh
+npm run render
+```
+
+It checks `short.json`, `theme.json` and every file they name before rendering. Any problem is printed with its path (`short.json.beats[2].seconds: …`) and nothing is written; fix them all and run again. On success it writes:
+
+- `out/short.mp4`: 1080×1920, H.264, yuv420p, with an AAC track when `voice` is set.
+- `out/subtitles.srt`: the same subtitles that are burned into the video.
+- `out/summary.json`: see below. It is also the last line on stdout.
+
+Flags: `--short <file>`, `--theme <file>`, `--out <dir>`, `--concurrency <n>`.
+
+## 5. Report to the cafe
+
+`out/summary.json`:
+
+```json
+{
+  "version": 1, "title": "…", "video": "short.mp4", "subtitles": "subtitles.srt",
+  "width": 1080, "height": 1920, "fps": 30, "frames": 720,
+  "output": {"sha256": "…", "bytes": 781756, "durationSec": 24, "templateCommit": "…", "scriptRevision": 3},
+  "template": {"repo": "https://github.com/…", "commit": "…"},
+  "storyboard": [{"id": "hook", "roll": "A", "caption": "…", "seconds": 4}]
+}
+```
+
+In a PA Cafe self-media room, with the laptop's `furnitureId` and the project's current `revision` from `studio_get`:
+
+1. `studio_update` with `template` and `storyboard` from the summary, as they are.
+2. `studio_stage` `{stage: "render", action: "start"}`, then `{stage: "render", action: "finish", output}` with `output` from the summary, as it is.
+   - `output.scriptRevision` is `null` when the A-roll did not come from `npm run aroll`. The cafe needs a number: set `scriptRevision` in `short.json` to the project revision whose script the host performed, then render again.
+   - `output.templateCommit` is this clone's `git rev-parse HEAD`. Commit your `theme.json` and `short.json` changes before rendering so the commit names what you rendered.
+3. If you recorded the A-roll, report it too: `studio_stage` `{stage: "aroll", action: "finish", note: "sha256 <sha256>, <durationSec> s"}` from `npm run aroll`'s last line.
+
+Each call needs `expectedRevision` (the latest `revision`) and a new stable `requestId`. The video stays on this computer; the cafe stores only these numbers. Ask the host before you upload the video anywhere.
+
+## Rules
+
+- Keep `public/` media out of git; it is ignored on purpose. The A-roll shows the host's own character.
+- Do not change `src/` to make one short work. If a short needs a new kind of B-roll, add it to `brollSchema` in `src/spec.ts` and to `src/broll/index.tsx`, with a test in `tests/short.test.ts`.
+- Run `npm test`, `npm run typecheck` and `npm run lint` after any change to `src/` or `scripts/`.
