@@ -4,7 +4,7 @@ import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {describe, expect, it} from 'vitest';
-import {changed, componentClips, linkUrl, settingsOf, storyboardOf} from '../src/link';
+import {baseline, changed, componentClips, linkUrl, settingsOf, storyboardOf} from '../src/link';
 import {parseShort, parseTheme, timeline} from '../src/spec';
 import {readFileSync} from 'node:fs';
 
@@ -19,6 +19,7 @@ describe('studio:link', () => {
     expect(changed({storyboard, style: 'a'}, {})).toEqual({storyboard, style: 'a'});
     expect(changed({storyboard, style: 'a'}, {storyboard, style: 'a'})).toBeNull();
     expect(changed({storyboard, style: 'b'}, {storyboard, style: 'a'})).toEqual({style: 'b'});
+    expect(baseline({storyboard, style: 'a'}, {script: null, storyboard: [], style: 'cafe', settings: null, components: []})).toEqual({style: 'a'});
   });
 
   it('reads the cafe\'s template settings from theme.json and plans one preview clip per B beat', () => {

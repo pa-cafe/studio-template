@@ -5,7 +5,7 @@
 import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import {watch} from 'node:fs';
 import {parseArgs} from 'node:util';
-import {changed, linkUrl, settingsOf, storyboardOf, type CafeProject, type LinkPush} from '../src/link.ts';
+import {baseline, changed, linkUrl, settingsOf, storyboardOf, type CafeProject, type LinkPush} from '../src/link.ts';
 import {parseShort, parseTheme} from '../src/spec.ts';
 
 const {values} = parseArgs({options: {url: {type: 'string'}, poll: {type: 'string', default: '2000'}}});
@@ -52,7 +52,11 @@ async function push() {
 }
 const soon = () => { clearTimeout(timer); timer = setTimeout(() => void push(), 300); };
 
-await mirror(await send('GET'));
+// On start the cafe may already hold what the barista changed (a caption fix, new settings): what it has counts as pushed,
+// so starting the link never overwrites it; your next save of that file does.
+const first = await send('GET'), here = await local();
+await mirror(first);
+pushed = baseline(here, first);
 await push();
 for (const target of ['short.json', 'theme.json', 'studio']) { try { watch(target, {recursive: target === 'studio'}, (_, name) => { if (name !== 'cafe.json') soon(); }); } catch { /* the file appears later; the poll below still pushes it */ } }
 say(`linked; watching short.json, theme.json and studio/`);
