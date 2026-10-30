@@ -1,11 +1,12 @@
 // npm run studio:link -- --url <url from studio_link>
-// Keeps this project and the cafe in step while you work: saving short.json, studio/script.json or studio/style.txt pushes them,
+// Keeps this project and the cafe in step while you work: saving short.json, theme.json, studio/script.json, studio/style.txt or
+// studio/components.json pushes them,
 // and every two seconds the cafe's copy lands in studio/cafe.json, so you see what the barista changed. Stop it with Control-C.
 import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import {watch} from 'node:fs';
 import {parseArgs} from 'node:util';
-import {changed, linkUrl, storyboardOf, type CafeProject, type LinkPush} from '../src/link.ts';
-import {parseShort} from '../src/spec.ts';
+import {changed, linkUrl, settingsOf, storyboardOf, type CafeProject, type LinkPush} from '../src/link.ts';
+import {parseShort, parseTheme} from '../src/spec.ts';
 
 const {values} = parseArgs({options: {url: {type: 'string'}, poll: {type: 'string', default: '2000'}}});
 const url = linkUrl(values.url), poll = Math.max(500, Number(values.poll) || 2000);
@@ -18,6 +19,10 @@ async function local(): Promise<LinkPush> {
   if (short) { const parsed = parseShort(JSON.parse(short)); if (parsed.ok) out.storyboard = storyboardOf(parsed.value); else say(`short.json is not valid yet: ${parsed.problems[0]}`); }
   const script = await text('studio/script.json');
   if (script) { try { out.script = JSON.parse(script); } catch { say('studio/script.json is not valid JSON yet'); } }
+  const theme = await text('theme.json');
+  if (theme) { const parsed = parseTheme(JSON.parse(theme)); if (parsed.ok) out.settings = settingsOf(parsed.value); }
+  const components = await text('studio/components.json');
+  if (components) { try { out.components = JSON.parse(components) as LinkPush['components']; } catch { say('studio/components.json is not valid JSON yet'); } }
   const style = await text('studio/style.txt');
   if (style !== null) out.style = style.trim();
   return out;
@@ -49,6 +54,6 @@ const soon = () => { clearTimeout(timer); timer = setTimeout(() => void push(), 
 
 await mirror(await send('GET'));
 await push();
-for (const target of ['short.json', 'studio']) { try { watch(target, {recursive: target === 'studio'}, (_, name) => { if (name !== 'cafe.json') soon(); }); } catch { /* the file appears later; the poll below still pushes it */ } }
-say(`linked; watching short.json, studio/script.json and studio/style.txt`);
+for (const target of ['short.json', 'theme.json', 'studio']) { try { watch(target, {recursive: target === 'studio'}, (_, name) => { if (name !== 'cafe.json') soon(); }); } catch { /* the file appears later; the poll below still pushes it */ } }
+say(`linked; watching short.json, theme.json and studio/`);
 setInterval(() => void send('GET').then(mirror, error => say(`pull failed: ${error instanceof Error ? error.message : error}`)).then(push), poll);

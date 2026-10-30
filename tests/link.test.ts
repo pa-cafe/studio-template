@@ -4,8 +4,9 @@ import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {describe, expect, it} from 'vitest';
-import {changed, linkUrl, storyboardOf} from '../src/link';
-import {parseShort} from '../src/spec';
+import {changed, componentClips, linkUrl, settingsOf, storyboardOf} from '../src/link';
+import {parseShort, parseTheme, timeline} from '../src/spec';
+import {readFileSync} from 'node:fs';
 
 const token = 'a'.repeat(48);
 
@@ -14,10 +15,19 @@ describe('studio:link', () => {
     const parsed = parseShort({version: 1, title: 'T', beats: [{id: 'hook', roll: 'A', caption: 'Hi', seconds: 4}, {id: 'b', roll: 'B', caption: 'Bean', seconds: 2, broll: {kind: 'title', text: 'Bean'}}]});
     if (!parsed.ok) throw new Error('fixture');
     const storyboard = storyboardOf(parsed.value);
-    expect(storyboard).toEqual([{id: 'hook', roll: 'A', caption: 'Hi', seconds: 4}, {id: 'b', roll: 'B', caption: 'Bean', seconds: 2}]);
+    expect(storyboard).toEqual([{id: 'hook', roll: 'A', caption: 'Hi', seconds: 4}, {id: 'b', roll: 'B', caption: 'Bean', seconds: 2, component: {name: 'title', params: {text: 'Bean'}}}]);
     expect(changed({storyboard, style: 'a'}, {})).toEqual({storyboard, style: 'a'});
     expect(changed({storyboard, style: 'a'}, {storyboard, style: 'a'})).toBeNull();
     expect(changed({storyboard, style: 'b'}, {storyboard, style: 'a'})).toEqual({style: 'b'});
+  });
+
+  it('reads the cafe\'s template settings from theme.json and plans one preview clip per B beat', () => {
+    const theme = parseTheme(JSON.parse(readFileSync(new URL('../theme.json', import.meta.url), 'utf8')));
+    if (!theme.ok) throw new Error('fixture');
+    expect(settingsOf(theme.value)).toEqual({channel: {name: 'My Channel', tag: 'Shorts'}, colors: {primary: '#e0703a', background: '#f5efe6', text: '#2b211b'}, aspect: '9:16'});
+    const short = parseShort({version: 1, title: 'T', beats: [{id: 'hook', roll: 'A', caption: 'Hi', seconds: 4}, {id: 'list', roll: 'B', caption: 'Three tips', seconds: 3, broll: {kind: 'points', items: ['a']}}]});
+    if (!short.ok) throw new Error('fixture');
+    expect(componentClips(timeline(short.value))).toEqual([{id: 'list', name: 'points', title: 'Three tips', seconds: 3, frames: [120, 209]}]);
   });
 
   it('takes only a studio_link url', () => {

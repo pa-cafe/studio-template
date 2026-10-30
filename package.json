@@ -15,7 +15,8 @@
     "typecheck": "tsc",
     "lint": "eslint src scripts tests",
     "test": "vitest run",
-    "studio:link": "node --experimental-strip-types scripts/studio-link.mts"
+    "studio:link": "node --experimental-strip-types scripts/studio-link.mts",
+    "components": "node --experimental-strip-types scripts/components.mts"
   },
   "dependencies": {
     "@remotion/bundler": "4.0.534",

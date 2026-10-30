@@ -94,6 +94,22 @@ The A-roll is the host performing a script, recorded as a silent 1080×1920 MP4.
 
 Preview while editing: `npm run studio` opens Remotion Studio on `short.json` and `theme.json`.
 
+## 3½. Component previews for the template page
+
+The barista's editing desk has a template page that plays a short clip of each B-roll component. After restyling or changing B beats:
+
+```sh
+npm run components
+```
+
+It renders every B beat on its own at 540×960 into `out/components/<id>.mp4` and prints `out/components/manifest.json`. Attach each clip in the room (`attach {fromAgent, scope:{kind:'room',roomId}, name, size, idempotencyKey}`, then `curl -fsS -T out/components/<id>.mp4 <upload.url>`; no message is needed) and write `studio/components.json`:
+
+```json
+[{"id": "theme", "name": "title", "title": "…", "seconds": 4, "file": {"url": "<attachment.url>", "name": "theme.mp4", "type": "video/mp4", "size": 29127}}]
+```
+
+`npm run studio:link` sends it to the desk (or pass it as `components` to `studio_update`). Sending a clip again under the same id shows it as the next version. The template page also shows the template settings the barista saved: they arrive in `studio/cafe.json` as `settings`; restyle `theme.json` to match (`studio:link` sends `theme.json` back as the settings).
+
 ## 4. Render
 
 ```sh
