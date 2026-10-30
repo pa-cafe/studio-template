@@ -39,6 +39,7 @@ npm run aroll -- --bundle bundle.json
 | 命令 | 用途 |
 | --- | --- |
 | `npm run studio` | 用 Remotion Studio 預覽 `short.json` 和 `theme.json` |
+| `npm run studio:link -- --url <網址>` | 剪輯師開工時跑：存檔就把分鏡、腳本、style 推到小屋，小屋的變更寫到 `studio/cafe.json`（網址來自 `studio_link`） |
 | `npm test` | 檢查 `short.json` 驗證、時間軸、字幕和 `summary.json` 格式 |
 | `npm run typecheck`、`npm run lint` | 改 `src/` 或 `scripts/` 後執行 |
 | `docker build -t studio-template . && docker run --rm -e TEMPLATE_COMMIT=$(git rev-parse HEAD) -v "$PWD/out:/app/out" studio-template` | 在 Linux 容器裡算圖；容器裡沒有 .git，`TEMPLATE_COMMIT` 讓 `summary.json` 記下範本 commit |

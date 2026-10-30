@@ -17,6 +17,16 @@ npm test
 
 Skip `git clone` if you are already in a clone. Done when `npm test` passes. The first `npm run render` downloads Chrome Headless Shell once, so it needs network access; later renders work offline.
 
+## Keep the cafe in step: `npm run studio:link`
+
+When you start working on the project, call `studio_link {furnitureId, action: "open"}` and run, in a second terminal:
+
+```sh
+npm run studio:link -- --url <link.url>
+```
+
+It pushes `short.json` (as the storyboard: each beat's id, roll, caption, seconds), `studio/script.json` (the performance script, the same JSON you would give `studio_script`) and `studio/style.txt` (the interview answers, one `key: answer` per line) the moment you save them, and every two seconds writes the cafe's copy of the project to `studio/cafe.json`. Read `studio/cafe.json` before you change the script or storyboard: the barista may have changed something in the cafe. The barista's editing desk shows that your computer is connected. Stop it with Control-C when the task ends, then call `studio_link {furnitureId, action: "close"}`. A link left unused for 30 minutes ends by itself; open a new one. Tasks, chat and stages still go through MCP.
+
 ## 1. Restyle: edit only `theme.json`
 
 | Field | Meaning |

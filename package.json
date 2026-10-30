@@ -14,7 +14,8 @@
     "render": "node --experimental-strip-types scripts/render.mts",
     "typecheck": "tsc",
     "lint": "eslint src scripts tests",
-    "test": "vitest run"
+    "test": "vitest run",
+    "studio:link": "node --experimental-strip-types scripts/studio-link.mts"
   },
   "dependencies": {
     "@remotion/bundler": "4.0.534",
