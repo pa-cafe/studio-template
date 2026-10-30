@@ -119,6 +119,10 @@ Ask the barista whether they want to record the narration themselves or use text
 
 Attach it in the room and write `studio/voice.json` as `{"seconds": 24, "file": {"url": "<attachment.url>", "name": "voice.m4a", "type": "audio/mp4", "size": 299094}}`; `npm run studio:link` sends it (or pass it as `voice` to `studio_update`). The editing desk plays it with rehearsals and the timeline.
 
+## Landscape
+
+`short.json` takes `"aspect": "16:9"` for a 1920×1080 short (the interview's `aspect` answer, also in the cafe's template settings); without it the short is vertical 1080×1920. Record the A-roll from a landscape performance script (`format: {width: 1920, height: 1080, fps: 30}`, which studio_script accepts) so the host fills the frame. `npm run render` then writes a 1920×1080 short and a 1280×720 preview; `summary.json` says the size.
+
 ## 4. Render
 
 ```sh

@@ -2,7 +2,7 @@ import React from 'react';
 import {Composition} from 'remotion';
 import shortJson from '../short.json';
 import themeJson from '../theme.json';
-import {HEIGHT, parseShort, parseTheme, timeline, WIDTH} from './spec';
+import {frameSize, parseShort, parseTheme, timeline} from './spec';
 import {Short, type ShortProps} from './Short';
 
 const check = <T,>(parsed: ReturnType<typeof parseShort> | ReturnType<typeof parseTheme>): T => {
@@ -16,10 +16,10 @@ const defaults: ShortProps = {short: check(parseShort(shortJson)), theme: check(
 export const Root: React.FC = () => <Composition
   id="Short"
   component={Short}
-  width={WIDTH}
-  height={HEIGHT}
+  width={frameSize(defaults.short).width}
+  height={frameSize(defaults.short).height}
   fps={defaults.short.fps}
   durationInFrames={timeline(defaults.short).frames}
   defaultProps={defaults}
-  calculateMetadata={({props}) => ({fps: props.short.fps, durationInFrames: timeline(props.short).frames})}
+  calculateMetadata={({props}) => ({fps: props.short.fps, durationInFrames: timeline(props.short).frames, ...frameSize(props.short)})}
 />;

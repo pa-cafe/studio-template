@@ -1,14 +1,18 @@
 import React from 'react';
-import {Easing, Img, OffthreadVideo, interpolate, staticFile, useCurrentFrame} from 'remotion';
+import {Easing, Img, OffthreadVideo, interpolate, staticFile, useCurrentFrame, useVideoConfig} from 'remotion';
 import {mix, useTheme} from '../theme';
 import {cameraAt, cameraTransform, fitBox, type CameraKey} from './camera';
 
 /**
  * The part of the frame a B-roll may use: below the channel header and above the subtitles
- * (the vertical Shorts shell: header at the top, content box in the middle, captions over the lower third).
+ * (header at the top, content box in the middle, captions over the lower third): tall and nearly full width on a vertical
+ * short, a centred wide band on a landscape one.
  */
-export const CONTENT = {top: 210, height: 1150, side: 48};
-export const CONTENT_WIDTH = 1080 - CONTENT.side * 2;
+export function useContent() {
+  const {width, height} = useVideoConfig();
+  const box = width > height ? {top: 140, height: 700, side: 300} : {top: 210, height: 1150, side: 48};
+  return {...box, width: width - box.side * 2};
+}
 
 /** 0 → 1 over a few frames from `from`; drives every entrance so a seek lands on the same picture. */
 export function useEntrance(from: number, frames = 14): number {
@@ -20,7 +24,8 @@ export function useEntrance(from: number, frames = 14): number {
 const Frame: React.FC<{aspect: number; camera: CameraKey[]; label?: string; children: React.ReactNode}> = ({aspect, camera, label, children}) => {
   const theme = useTheme();
   const frame = useCurrentFrame();
-  const box = fitBox({width: CONTENT_WIDTH, height: CONTENT.height}, aspect);
+  const content = useContent();
+  const box = fitBox({width: content.width, height: content.height}, aspect);
   return <div data-broll-mask aria-label={label} style={{position: 'relative', width: box.width, height: box.height, flexShrink: 0, borderRadius: theme.radius, overflow: 'hidden', boxShadow: `0 24px 48px -16px ${mix(theme.colors.text, 45)}`}}>
     <div style={{position: 'absolute', inset: 0, transform: cameraTransform(cameraAt(frame, camera)), transformOrigin: '50% 50%'}}>{children}</div>
   </div>;
@@ -53,7 +58,8 @@ export const Tag: React.FC<{text: string; kicker?: string; from: number; size?: 
 export const TitleCard: React.FC<{kicker?: string; text: string}> = ({kicker, text}) => {
   const theme = useTheme();
   const t = useEntrance(0, 18);
-  return <div data-broll-title style={{width: CONTENT_WIDTH, padding: '72px 64px', boxSizing: 'border-box', borderRadius: theme.radius, background: theme.colors.surface, boxShadow: `0 24px 48px -16px ${mix(theme.colors.text, 30)}`,
+  const content = useContent();
+  return <div data-broll-title style={{width: content.width, padding: '72px 64px', boxSizing: 'border-box', borderRadius: theme.radius, background: theme.colors.surface, boxShadow: `0 24px 48px -16px ${mix(theme.colors.text, 30)}`,
     opacity: t, transform: `translateY(${(1 - t) * 30}px) scale(${.96 + t * .04})`}}>
     {kicker && <div style={{display: 'inline-block', padding: '10px 26px', borderRadius: 999, background: theme.colors.primary, color: theme.colors.onPrimary, fontSize: 40, fontWeight: 800, marginBottom: 36}}>{kicker}</div>}
     <div style={{fontSize: 92, fontWeight: 900, lineHeight: 1.15, color: theme.colors.text}}>{text}</div>
@@ -64,7 +70,8 @@ export const TitleCard: React.FC<{kicker?: string; text: string}> = ({kicker, te
 export const PointsCard: React.FC<{title?: string; items: string[]; frames: number}> = ({title, items, frames}) => {
   const theme = useTheme();
   const step = Math.max(6, Math.floor(frames * .7 / items.length));
-  return <div data-broll-points style={{width: CONTENT_WIDTH, padding: '64px 56px', boxSizing: 'border-box', borderRadius: theme.radius, background: theme.colors.surface, boxShadow: `0 24px 48px -16px ${mix(theme.colors.text, 30)}`, display: 'flex', flexDirection: 'column', gap: 34}}>
+  const content = useContent();
+  return <div data-broll-points style={{width: content.width, padding: '64px 56px', boxSizing: 'border-box', borderRadius: theme.radius, background: theme.colors.surface, boxShadow: `0 24px 48px -16px ${mix(theme.colors.text, 30)}`, display: 'flex', flexDirection: 'column', gap: 34}}>
     {title && <div style={{fontSize: 64, fontWeight: 900, color: theme.colors.text, marginBottom: 8}}>{title}</div>}
     {items.map((item, i) => <Point key={i} n={i + 1} text={item} from={i * step} />)}
   </div>;

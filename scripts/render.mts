@@ -82,7 +82,7 @@ async function encodePreview(durationSec: number): Promise<{file: string; sha256
     if (kbps === null) { console.error(`out/short.mp4 was written, but no preview under ${PREVIEW_MAX_BYTES} bytes fits ${durationSec} s. Shorten the short.`); process.exit(1); }
     await RenderInternals.callFf({
       bin: 'ffmpeg', indent: false, logLevel: 'error', binariesDirectory: null, cancelSignal: undefined,
-      args: ['-y', '-loglevel', 'error', '-i', video, '-vf', `scale=${PREVIEW.width}:${PREVIEW.height}`, '-c:v', 'libx264', '-preset', 'medium', '-crf', String(PREVIEW.crf), '-maxrate', `${kbps}k`, '-bufsize', `${kbps * 2}k`,
+      args: ['-y', '-loglevel', 'error', '-i', video, '-vf', short.aspect === '16:9' ? `scale=${PREVIEW.height}:${PREVIEW.width}` : `scale=${PREVIEW.width}:${PREVIEW.height}`, '-c:v', 'libx264', '-preset', 'medium', '-crf', String(PREVIEW.crf), '-maxrate', `${kbps}k`, '-bufsize', `${kbps * 2}k`,
         '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', `${PREVIEW.audioKbps}k`, '-movflags', '+faststart', '-map_metadata', '-1', previewPartial],
     });
     const size = (await stat(previewPartial)).size;

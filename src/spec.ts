@@ -8,6 +8,8 @@ import {z} from 'zod';
 
 export const WIDTH = 1080;
 export const HEIGHT = 1920;
+/** The frame for the short's aspect: the vertical 1080×1920 the template was made for, or landscape 1920×1080. */
+export const frameSize = (short: {aspect?: '9:16' | '16:9'}) => short.aspect === '16:9' ? {width: HEIGHT, height: WIDTH} : {width: WIDTH, height: HEIGHT};
 
 // The cafe's studio storyboard accepts these ids, captions and lengths; staying inside them lets summary.json go back as is.
 const beatId = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,149}$/, 'Use letters, digits, - and _ (start with a letter or digit).');
@@ -38,6 +40,7 @@ const shortSchema = z.strictObject({
   fps: z.number().int().min(24).max(60).default(30),
   aroll: publicFile.optional(),
   voice: publicFile.optional(),
+  aspect: z.enum(['9:16', '16:9']).default('9:16'),
   scriptRevision: z.number().int().positive().optional(),
   beats: z.array(beatSchema).min(1).max(60),
 }).superRefine((short, ctx) => {
@@ -222,8 +225,8 @@ export function summarize(input: {short: Short; video: string; subtitles: string
     video: input.video,
     subtitles: input.subtitles,
     previewFile: input.preview.file,
-    width: WIDTH,
-    height: HEIGHT,
+    width: frameSize(input.short).width,
+    height: frameSize(input.short).height,
     fps: short.fps,
     frames: plan.frames,
     output: {sha256: input.sha256, bytes: input.bytes, durationSec: plan.seconds, templateCommit: input.commit, scriptRevision: input.scriptRevision},

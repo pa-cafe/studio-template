@@ -1,5 +1,5 @@
 import React from 'react';
-import {AbsoluteFill, Audio, OffthreadVideo, Sequence, staticFile, useCurrentFrame} from 'remotion';
+import {AbsoluteFill, Audio, OffthreadVideo, Sequence, staticFile, useCurrentFrame, useVideoConfig} from 'remotion';
 import {BRoll} from './broll';
 import {cueAt, subtitleCues, timeline, type Short as ShortSpec, type Theme, type TimedBeat} from './spec';
 import {mix, ThemeProvider, useTheme} from './theme';
@@ -7,7 +7,7 @@ import {mix, ThemeProvider, useTheme} from './theme';
 export type ShortProps = {short: ShortSpec; theme: Theme};
 
 /**
- * The vertical 1080×1920 short: A beats show the host's A-roll full-bleed, B beats show a B-roll in the content box
+ * The short, vertical 1080×1920 or landscape 1920×1080 (short.json aspect): A beats show the host's A-roll full-bleed, B beats show a B-roll in the content box
  * under the channel header, and one subtitle band sits over the lower third for both. Timing comes from spec.ts.
  */
 export const Short: React.FC<ShortProps> = ({short, theme}) => {
@@ -58,10 +58,11 @@ const BBeat: React.FC<{beat: TimedBeat & {roll: 'B'}; fps: number}> = ({beat, fp
 
 const Subtitles: React.FC<{cues: ReturnType<typeof subtitleCues>}> = ({cues}) => {
   const theme = useTheme();
-  const cue = cueAt(cues, useCurrentFrame());
+  const cue = cueAt(cues, useCurrentFrame()), {width, height} = useVideoConfig(), landscape = width > height;
   if (!cue) return null;
-  return <AbsoluteFill data-subtitle style={{justifyContent: 'flex-end', alignItems: 'center', paddingBottom: 300, paddingLeft: 48, paddingRight: 48}}>
-    <div style={{maxWidth: 940, fontSize: 56, fontWeight: 760, lineHeight: 1.3, textAlign: 'center', color: theme.colors.onCaption, background: mix(theme.colors.caption, 92), padding: '18px 30px', borderRadius: 14,
+  // Over the lower third on a vertical short; on a landscape one, along the bottom edge under the content band.
+  return <AbsoluteFill data-subtitle style={{justifyContent: 'flex-end', alignItems: 'center', paddingBottom: landscape ? 56 : 300, paddingLeft: 48, paddingRight: 48}}>
+    <div style={{maxWidth: landscape ? 1500 : 940, fontSize: 56, fontWeight: 760, lineHeight: 1.3, textAlign: 'center', color: theme.colors.onCaption, background: mix(theme.colors.caption, 92), padding: '18px 30px', borderRadius: 14,
       border: `1px solid ${mix(theme.colors.onCaption, 18)}`, boxShadow: `0 10px 28px ${mix(theme.colors.caption, 54)}`}}>{cue.text}</div>
   </AbsoluteFill>;
 };
