@@ -21,6 +21,8 @@ async function local(): Promise<LinkPush> {
   if (script) { try { out.script = JSON.parse(script); } catch { say('studio/script.json is not valid JSON yet'); } }
   const theme = await text('theme.json');
   if (theme) { const parsed = parseTheme(JSON.parse(theme)); if (parsed.ok) out.settings = settingsOf(parsed.value); }
+  const voice = await text('studio/voice.json');
+  if (voice) { try { out.voice = JSON.parse(voice) as LinkPush['voice']; } catch { say('studio/voice.json is not valid JSON yet'); } }
   const components = await text('studio/components.json');
   if (components) { try { out.components = JSON.parse(components) as LinkPush['components']; } catch { say('studio/components.json is not valid JSON yet'); } }
   const style = await text('studio/style.txt');

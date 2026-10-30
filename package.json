@@ -16,7 +16,8 @@
     "lint": "eslint src scripts tests",
     "test": "vitest run",
     "studio:link": "node --experimental-strip-types scripts/studio-link.mts",
-    "components": "node --experimental-strip-types scripts/components.mts"
+    "components": "node --experimental-strip-types scripts/components.mts",
+    "voice": "node --experimental-strip-types scripts/voice.mts"
   },
   "dependencies": {
     "@remotion/bundler": "4.0.534",

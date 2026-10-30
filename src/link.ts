@@ -6,8 +6,8 @@ import type {Short, Theme, timeline} from './spec';
  */
 export interface CafeSettings {channel: {name: string; tag?: string}; colors?: {primary?: string; background?: string; text?: string}; aspect: '9:16' | '16:9'}
 export interface ComponentClip {id: string; name: string; title: string; seconds: number; file: {url: string; name: string; type: 'video/mp4'; size: number}}
-export interface LinkPush {script?: unknown; storyboard?: {id: string; roll: 'A' | 'B'; caption: string; seconds: number; component?: {name: string; params: Record<string, unknown>}}[]; style?: string; settings?: CafeSettings; components?: ComponentClip[]}
-export interface CafeProject {revision: number; expiresAt: number; script: unknown; storyboard: LinkPush['storyboard']; style: string; settings: CafeSettings | null; components: ComponentClip[]; marks: {id: string; number: number; note: string}[]; set: unknown; host: string | null; stages: Record<string, {status: string}>}
+export interface LinkPush {script?: unknown; storyboard?: {id: string; roll: 'A' | 'B'; caption: string; seconds: number; component?: {name: string; params: Record<string, unknown>}}[]; style?: string; settings?: CafeSettings; components?: ComponentClip[]; voice?: {seconds: number; file: {url: string; name: string; type: string; size: number}}}
+export interface CafeProject {revision: number; expiresAt: number; script: unknown; storyboard: LinkPush['storyboard']; style: string; settings: CafeSettings | null; components: ComponentClip[]; voice: LinkPush['voice'] | null; marks: {id: string; number: number; note: string}[]; set: unknown; host: string | null; stages: Record<string, {status: string}>}
 
 /** The storyboard the cafe keeps for a short: each beat's id, roll, caption and length, nothing about drawing it. */
 export const storyboardOf = (short: Short): NonNullable<LinkPush['storyboard']> => short.beats.map(beat => ({id: beat.id, roll: beat.roll, caption: beat.caption, seconds: beat.seconds, ...(beat.roll === 'B' ? {component: componentOf(beat.broll)} : {})}));
@@ -27,13 +27,13 @@ export function componentClips(plan: ReturnType<typeof timeline>) {
 /** Only what changed since the last push, so saving one file does not resend the others. */
 export function changed(next: LinkPush, last: LinkPush): LinkPush | null {
   const out: LinkPush = {};
-  for (const key of ['script', 'storyboard', 'style', 'settings', 'components'] as const) if (next[key] !== undefined && JSON.stringify(next[key]) !== JSON.stringify(last[key])) Object.assign(out, {[key]: next[key]});
+  for (const key of ['script', 'storyboard', 'style', 'settings', 'components', 'voice'] as const) if (next[key] !== undefined && JSON.stringify(next[key]) !== JSON.stringify(last[key])) Object.assign(out, {[key]: next[key]});
   return Object.keys(out).length ? out : null;
 }
 
 /** What counts as already pushed when the link starts: every field the cafe already has, so starting never overwrites the barista's changes. */
-export function baseline(local: LinkPush, cafe: Pick<CafeProject, 'script' | 'storyboard' | 'style' | 'settings' | 'components'>): LinkPush {
-  const has = {script: cafe.script != null, storyboard: Boolean(cafe.storyboard?.length), style: Boolean(cafe.style), settings: cafe.settings != null, components: Boolean(cafe.components?.length)};
+export function baseline(local: LinkPush, cafe: Pick<CafeProject, 'script' | 'storyboard' | 'style' | 'settings' | 'components'> & Partial<Pick<CafeProject, 'voice'>>): LinkPush {
+  const has = {script: cafe.script != null, storyboard: Boolean(cafe.storyboard?.length), style: Boolean(cafe.style), settings: cafe.settings != null, components: Boolean(cafe.components?.length), voice: cafe.voice != null};
   return Object.fromEntries(Object.entries(local).filter(([key]) => has[key as keyof typeof has])) as LinkPush;
 }
 

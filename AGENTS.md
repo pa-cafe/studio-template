@@ -110,6 +110,15 @@ It renders every B beat on its own at 540×960 into `out/components/<id>.mp4` an
 
 `npm run studio:link` sends it to the desk (or pass it as `components` to `studio_update`). Sending a clip again under the same id shows it as the next version. The template page also shows the template settings the barista saved: they arrive in `studio/cafe.json` as `settings`; restyle `theme.json` to match (`studio:link` sends `theme.json` back as the settings).
 
+## 3¾. Narration
+
+Ask the barista whether they want to record the narration themselves or use text-to-speech (the interview's `voice` answer). Either way the file is `public/voice.m4a` and `short.json` gets `"voice": "voice.m4a"`:
+
+- Text-to-speech: `npm run voice` reads every caption at the moment its beat starts, with the computer's own voice (`say` on macOS picks Meijia for Chinese, Kyoko for Japanese; `espeak-ng` elsewhere; `--voice <name>` to choose). It prints `{file, seconds, bytes, sha256}`.
+- The barista's own recording: save it as `public/voice.m4a`, as long as the short.
+
+Attach it in the room and write `studio/voice.json` as `{"seconds": 24, "file": {"url": "<attachment.url>", "name": "voice.m4a", "type": "audio/mp4", "size": 299094}}`; `npm run studio:link` sends it (or pass it as `voice` to `studio_update`). The editing desk plays it with rehearsals and the timeline.
+
 ## 4. Render
 
 ```sh
