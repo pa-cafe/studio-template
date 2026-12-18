@@ -1,0 +1,439 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Packaging Studio · PA Cafe</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f6f4ed;
+      color: #193b32;
+      font:
+        16px/1.6 system-ui,
+        'PingFang TC',
+        sans-serif;
+    }
+    header {
+      border-bottom: 1px solid #d9dbce;
+      background: #fffef9;
+    }
+    nav,
+    main {
+      width: min(1460px, 93%);
+      margin: auto;
+    }
+    nav,
+    .bar,
+    .top,
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    nav {
+      padding: 16px 0;
+      font-weight: 700;
+    }
+    svg {
+      width: 33px;
+    }
+    nav em {
+      font: italic bold 24px Georgia;
+    }
+    nav span {
+      border-left: 1px solid #ccd2c3;
+      padding-left: 14px;
+    }
+    small {
+      font-size: 13px;
+      letter-spacing: 0.04em;
+      color: #61756e;
+    }
+    nav small,
+    .actions,
+    .top small {
+      margin-left: auto;
+    }
+    .bar {
+      padding: 35px 0 23px;
+      align-items: end;
+      flex-wrap: wrap;
+    }
+    h1 {
+      font: 800 clamp(28px, 3vw, 46px) / 1.25 system-ui;
+      margin: 6px 0;
+      letter-spacing: -1px;
+    }
+    p {
+      margin: 0;
+    }
+    button,
+    a {
+      font: inherit;
+      cursor: pointer;
+      color: inherit;
+    }
+    button {
+      padding: 9px 16px;
+      font-size: 14px;
+      font-weight: 650;
+      border: 1px solid #ccd4c6;
+      background: #fffef9;
+      border-radius: 9px;
+    }
+    button:hover {
+      border-color: #296453;
+    }
+    button[aria-pressed='true'],
+    .choose {
+      background: #174d3c;
+      color: white;
+    }
+    .actions { flex-wrap: wrap; gap: 8px; }
+    #series { margin: 0 0 22px; padding: 16px 20px; border-left: 4px solid #daa752; background: #fffef9; overflow-wrap: anywhere; }
+    #series p { margin-top: 6px; font-size: 15px; }
+    #series a { color: #175b46; }
+    #series small { display: block; margin-top: 8px; }
+    #reference { margin-bottom: 20px; }
+    #reference p { margin-bottom: 10px; }
+    #history { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+    #history img { width: min(100%, 320px); flex: none; margin: auto; border-radius: 10px; }
+    #grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 18px;
+      padding-bottom: 22px;
+    }
+    article {
+      background: #fffef9;
+      box-shadow: 0 4px 9px #21352707;
+      border: 1px solid #d9ddcf;
+      border-radius: 16px;
+      overflow: hidden;
+    }
+    article.selected {
+      outline: 3px solid #1d7058;
+    }
+    .top {
+      padding: 16px;
+      font-weight: 750;
+    }
+    .top b {
+      display: grid;
+      place-items: center;
+      background: #204f42;
+      color: #fff;
+      border-radius: 50%;
+      width: 30px;
+      height: 30px;
+      font: bold 18px Georgia;
+    }
+    .top small {
+      color: #73500d;
+      background: #ffedba;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 5px;
+    }
+    img {
+      width: 100%;
+      aspect-ratio: 16/9;
+      display: block;
+      object-fit: contain;
+    }
+    .phone img {
+      max-width: 320px;
+      margin: auto;
+    }
+    .copy {
+      padding: 18px 20px 21px;
+    }
+    h2 {
+      font-size: clamp(17px, 1.32vw, 22px);
+      line-height: 1.46;
+      margin: 0 0 9px;
+      min-height: 3em;
+      color: #142e27;
+    }
+    .copy p {
+      font-size: 14px;
+      color: #496259;
+    }
+    h3 {
+      font-size: 13px;
+      color: #27634e;
+      margin: 18px 0 5px;
+      letter-spacing: 0.06em;
+    }
+    blockquote {
+      border-left: 3px solid #dc9855;
+      padding-left: 13px;
+      font-size: 16px;
+      margin: 0;
+      min-height: 5em;
+    }
+    details {
+      border-top: 1px solid #e3e7dd;
+      margin-top: 16px;
+      padding: 13px 0;
+      font-size: 14px;
+    }
+    summary {
+      cursor: pointer;
+      font-weight: 650;
+    }
+    ol {
+      padding-left: 21px;
+    }
+    .bottom {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    a {
+      font-size: 14px;
+      text-underline-offset: 4px;
+    }
+    footer {
+      padding: 0 0 25px;
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    dialog {
+      padding: 0;
+      max-width: min(1280px, 94vw);
+      border: none;
+      border-radius: 12px;
+      cursor: zoom-out;
+    }
+    dialog::backdrop {
+      background: #0c1c19cc;
+    }
+    article img {
+      cursor: zoom-in;
+    }
+    @media (max-width: 960px) {
+      #history { display: flex; overflow-x: auto; }
+      #grid {
+        grid-template-columns: 1fr;
+      }
+      .actions {
+        margin: 4px 0;
+      }
+      .bar {
+        display: block;
+      }
+      nav small {
+        display: none;
+      }
+      h2,
+      blockquote {
+        min-height: 0;
+      }
+      .top {
+        font-size: 15px;
+      }
+      .bar p {
+        margin-bottom: 12px;
+      }
+    }
+  </style>
+  <header>
+    <nav>
+      <svg viewBox="0 0 40 40" fill="none" stroke="#194c3d" stroke-width="3" stroke-linecap="round">
+        <path d="M4 15h24v7a12 12 0 0 1-24 0z" fill="#ffc570" />
+        <path d="M28 17c12-3 12 10 0 10M3 36h28M12 10c4-4-4-5 0-8m8 8c4-4-4-5 0-8" /></svg
+      ><em>PA Cafe</em><span>Packaging Studio</span><small id="brand"></small>
+    </nav>
+  </header>
+  <main>
+    <div class="bar">
+      <div>
+        <small id="topic"></small>
+        <h1 id="subject"></h1>
+        <p id="goal"></p>
+      </div>
+      <div class="actions">
+        <input id="files" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden />
+        <button id="compare">對照舊縮圖</button>
+        <button id="scale" aria-pressed="false">手機尺寸</button><button id="all">展開分鏡</button>
+      </div>
+    </div>
+    <section id="series" hidden>
+      <b>延伸觀看與播放清單</b>
+      <div id="related"></div>
+      <p id="playlist"></p>
+      <button id="show-list" aria-expanded="false" aria-controls="changes">查看建議</button>
+      <div id="changes" hidden></div>
+      <small id="snapshot"></small>
+    </section>
+    <section id="reference" hidden>
+      <p>舊作只在本頁顯示。放在一起，還看得出同一系列和這一集的新鮮感嗎？ <button id="clear">移除對照</button></p>
+      <div id="history"></div>
+    </section>
+    <div id="grid"></div>
+    <footer>
+      <small id="status" role="status"></small
+      ><a id="download" hidden download="writing-brief.json">下載撰稿摘要 ↓</a>
+    </footer>
+  </main>
+  <template
+    ><article>
+      <div class="top"><b></b><span></span><small>首選</small></div>
+      <img tabindex="0" role="button" />
+      <div class="copy">
+        <h2></h2>
+        <p class="audience"></p>
+        <h3>開場 15 秒</h3>
+        <blockquote></blockquote>
+        <details>
+          <summary>故事走向與片中證據</summary>
+          <ol></ol>
+          <h3>片中對照</h3>
+          <p class="proof"></p>
+          <h3>取捨</h3>
+          <p class="tradeoff"></p>
+        </details>
+        <div class="bottom"><a>下載縮圖 ↓</a><button class="choose"></button></div>
+      </div></article
+  ></template>
+  <dialog><img alt="縮圖原尺寸" /></dialog>
+  <script type="module">
+    const $ = (s) => document.querySelector(s);
+    const { brief, brandAssets, proposals, revision, selected, series } = await (await fetch('/result')).json();
+    if (series) {
+      $('#series').hidden = false;
+      for (const v of series.related) {
+        const row = document.createElement('p');
+        const link = document.createElement('a');
+        link.href = 'https://youtu.be/' + encodeURIComponent(v.id);
+        link.textContent = v.title;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        row.append('前作候選　', link, '　共同主題　' + v.matched.join('、'));
+        $('#related').append(row);
+      }
+      if (!series.related.length) $('#related').textContent = '沒有找到相關公開前作，可略過推薦。';
+      const status = series.playlistId ? '已有清單' : '建議新建';
+      $('#playlist').textContent = status + '「' + series.playlist + '」 · 待核對 ' + series.review.length +
+        ' 部 · 重複 ' + series.duplicates.length + ' 部' + (series.currentMissing ? ' · 本集公開狀態待查' : '');
+      $('#show-list').hidden = !series.review.length && !series.duplicates.length;
+      $('#show-list').onclick = () => {
+        const panel = $('#changes');
+        panel.hidden = !panel.hidden;
+        $('#show-list').setAttribute('aria-expanded', String(!panel.hidden));
+        $('#show-list').textContent = panel.hidden ? '查看建議' : '收合建議';
+      };
+      for (const {id, title} of [...series.review, ...series.duplicates.map(id => ({id}))]) {
+        const row = document.createElement('p');
+        const link = document.createElement('a');
+        link.href = 'https://youtu.be/' + encodeURIComponent(id);
+        link.textContent = title || id;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        row.append(title ? '建議加入　' : '重複項目　', link);
+        $('#changes').append(row);
+      }
+      $('#snapshot').textContent = series.checkedAt.slice(0,10) + ' 唯讀快照。先看前作能否回答下一個問題，再決定要不要介紹。';
+    }
+    $('#subject').textContent = brief.subject;
+    $('#goal').textContent = brief.goal;
+    $('#brand').textContent = brief.brand + (brandAssets ? '   /   品牌素材 ' + brandAssets.revision.slice(0, 7) : '   /   本機企劃');
+    $('#topic').textContent = brief.projectId.toUpperCase() + '   ／   提案比較';
+    $('#scale').onclick = (e) => e.target.setAttribute('aria-pressed', $('#grid').classList.toggle('phone'));
+    $('#compare').onclick = () => $('#files').click();
+    function clearReferences() {
+      for (const img of $('#history').children) URL.revokeObjectURL(img.src);
+      $('#history').replaceChildren();
+      $('#reference').hidden = true;
+      $('#files').value = '';
+    }
+    $('#clear').onclick = clearReferences;
+    $('#files').onchange = () => {
+      const images = [...$('#files').files].filter(f => ['image/jpeg', 'image/png', 'image/webp'].includes(f.type));
+      if (!images.length) return;
+      clearReferences();
+      for (const file of images) {
+        const img = new Image();
+        img.alt = file.name;
+        img.src = URL.createObjectURL(file);
+        $('#history').append(img);
+      }
+      $('#reference').hidden = false;
+      if (!$('#grid').classList.contains('phone')) $('#scale').click();
+    };
+    $('#all').onclick = (e) => {
+      const open = e.target.textContent === '展開分鏡';
+      document.querySelectorAll('details').forEach((d) => (d.open = open));
+      e.target.textContent = open ? '收合分鏡' : '展開分鏡';
+    };
+    const modal = $('dialog');
+    modal.onclick = () => modal.close();
+    function update(id) {
+      for (const card of document.querySelectorAll('article')) {
+        const active = card.id === id;
+        card.classList.toggle('selected', active);
+        card.querySelector('button').textContent = active ? '已選用包裝 ✓' : '選用 ' + card.id;
+      }
+      $('#status').textContent = id
+        ? '已選包裝 ' + id + '。' + brief.goal
+        : '選用後可下載撰稿摘要，不會發布或更動影片。';
+      if (id) {
+        const { thumbnail, tradeoff, ...pitch } = proposals.find((p) => p.id === id);
+        const { recommended, ...input } = brief;
+        $('#download').hidden = false;
+        $('#download').href =
+          'data:application/json;charset=utf-8,' +
+          encodeURIComponent(JSON.stringify({ revision, brandAssets, brief: input, pitch, ...(series?.related.length ? { relatedCandidates: series.related } : {}) }, null, 2));
+      }
+    }
+    for (const p of proposals ?? []) {
+      const card = $('template').content.firstElementChild.cloneNode(true);
+      card.id = p.id;
+      const el = (s) => card.querySelector(s);
+      for (const [key, selector] of Object.entries({
+        id: 'b',
+        angle: '.top span',
+        title: 'h2',
+        opening: 'blockquote',
+        audience: '.audience',
+        proof: '.proof',
+        tradeoff: '.tradeoff',
+      }))
+        el(selector).textContent = p[key];
+      el('small').hidden = p.id !== brief.recommended;
+      for (const step of p.story) {
+        const li = document.createElement('li');
+        li.textContent = step;
+        el('ol').append(li);
+      }
+      const img = el('img');
+      img.src = el('a').href = 'data:image/jpeg;base64,' + p.thumbnail;
+      img.alt = p.angle + '，點擊放大';
+      img.onclick = () => {
+        modal.querySelector('img').src = img.src;
+        modal.showModal();
+      };
+      img.onkeydown = (e) => {
+        if (e.key === 'Enter') img.click();
+      };
+      el('a').download = brief.projectId + '-' + p.id + '.jpg';
+      el('button').onclick = async () => {
+        const res = await fetch('/choice', {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ revision, id: p.id }),
+        });
+        if (res.ok) update(p.id);
+        else $('#status').textContent = '未儲存，請重新整理後核對版本。';
+      };
+      $('#grid').append(card);
+    }
+    update(selected);
+  </script>
+</html>
