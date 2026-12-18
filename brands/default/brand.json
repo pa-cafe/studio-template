@@ -1,0 +1,12 @@
+{
+  "name": "PA Cafe",
+  "ink": "#132833",
+  "forest": "#19534e",
+  "cream": "#fff7e5",
+  "gold": "#ffca47",
+  "accent": "#78e7ce",
+  "alert": "#ff7456",
+  "typeface": "Noto Sans TC",
+  "weight": 900,
+  "host": "mark.png"
+}

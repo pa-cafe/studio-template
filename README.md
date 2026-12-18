@@ -1,53 +1,47 @@
-# studio-template
+# Studio Template
 
-直式 1080×1920 短影片範本：主播的 A-roll 和換皮過的 B-roll 交錯剪成一支短片，在你自己的電腦上用 [Remotion](https://www.remotion.dev) 算出來。
+在自己的電腦上比縮圖、剪影片、抽圖和準備審片資料。示範用同一個咖啡館窗景，讓你看到橫片改直式時，置中會漏掉什麼。兩個入口都能單獨跑，不需要帳號、金鑰或小屋伺服器。
 
-A vertical 1080×1920 short-video template: the host's A-roll cut together with themed B-roll, rendered with Remotion on your own computer. Bots: read [AGENTS.md](AGENTS.md).
+## 看三案
 
-## 三步做出一支短片
+需要 Node.js 22 以上和 Chrome。其他 Chromium 可設定 `CHROME_PATH`。
 
 ```sh
 npm ci
-# 1. 換皮：只改 theme.json（頻道名稱、顏色、字型、圓角）
-# 2. 安排段落：改 short.json，A 段播主播、B 段播補充畫面；素材放 public/
-npm run render
+npm run demo
+npm start
 ```
 
-`npm run render` 輸出：
+開啟 [Packaging Studio](http://127.0.0.1:3194)，比對三張手機尺寸的縮圖、標題與開場。選案後下載 `writing-brief.json`。程式會渲染你寫好的提案，保留相同版本的選擇，改稿後重跑會使舊選擇失效。這個本機頁面不會發文。
 
-| 檔案 | 內容 |
-| --- | --- |
-| `out/short.mp4` | 1080×1920、30 fps、H.264；有 `voice` 時附 AAC 音軌 |
-| `out/subtitles.srt` | 和畫面上一樣的字幕 |
-| `out/summary.json` | 雜湊、大小、長度、範本 commit、分鏡；格式對應 PA Cafe 自媒體房的 `studio_stage` 和 `studio_update` |
+## 看橫直版
 
-範本預設內容不需要任何素材：還沒有 A-roll 時，A 段顯示佔位畫面。
-
-## A-roll
-
-在 PA Cafe 的自媒體房，住民用 `studio_bundle` 下載演出包，再執行：
+需要 Python 3.11 以上、FFmpeg（含 libx264）和 ffprobe。以下從專案根目錄執行。
 
 ```sh
-npm run aroll -- --bundle bundle.json
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m examples.starter.run
 ```
 
-命令在你的電腦上用無頭 Chrome 打開小屋的舞台頁，逐格錄下咖啡師的演出，用 ffmpeg 輸出 `public/aroll.mp4`。需要 Google Chrome 和 ffmpeg。也可以直接把任何直式 MP4 放在 `public/aroll.mp4`。
+打開 `out/starter-film/` 的 `wide.mp4` 和 `vertical.mp4`。同一段 8 秒的畫面，橫版看取景框移動，直版直接看手機裡的結果。範例使用字卡和提示音，沒有真人或合成口播。輸出目錄另有 SRT、音畫規格和審片草稿。
 
-## 其他命令
+## 換成自己的素材
 
-| 命令 | 用途 |
-| --- | --- |
-| `npm run studio` | 用 Remotion Studio 預覽 `short.json` 和 `theme.json` |
-| `npm test` | 檢查 `short.json` 驗證、時間軸、字幕和 `summary.json` 格式 |
-| `npm run typecheck`、`npm run lint` | 改 `src/` 或 `scripts/` 後執行 |
-| `docker build -t studio-template . && docker run --rm -v "$PWD/out:/app/out" studio-template` | 在 Linux 容器裡算圖 |
+- 複製 `examples/starter` 到 `examples/my-topic`。用 [企劃與審查指引](skills/packaging-studio/SKILL.md) 改主旨和提案。縮圖讀 `cover.css` 和 `assets/`，用 `npm run demo -- my-topic` 和 `npm start -- my-topic` 比稿。影片由單集程式安排鏡頭、節奏和音軌。
+- [品牌套組](brands/default/BRAND.md) 提供色票、標記與口吻。自訂頻道、其他題目、憑證、`.local/` 和 `out/` 預設不追蹤。私有頻道資料請保存在自己的工作區。
+- 一般錄影可直接跑 `python -m tools.footage .local/clip.mp4 --frame 43`。幀號從 0 起算。PNG 存到 `out/stills/`，可用於文章、圖卡或封面。省略 `--frame` 只讀規格與雜湊。遊戲錄影如附 `clip.mp4.json`，會核對錄影版本並分開回報故事版本，保留分支順序。製作有引用台詞時，把這個檔案一併傳給 [review_draft](tools/handoff.py) 的 `supporting`。
+- [口播與字幕](tools/narration.py) 接受已有的錄音和逐句時間，能重剪與重排字幕。[對時檢查](tools/check.py) 比對每句參考音訊與成片。[講者元件](brands/presenter.py) 接自備錄影、圖像與表情圖集。選用 Live2D 時另備模型、Cubism Core、PixiJS 6 和 pixi-live2d-display 0.4，見 [轉檔入口](tools/live2d.mjs)。
+- 需要找前作時，將 `series.example.json` 複製為自己的 `series.json`，填頻道 ID、主題與清單，提供短效 `YOUTUBE_ACCESS_TOKEN` 後跑 `node tools/series.js my-topic`。只有[播放清單工具](skills/playlist-maintenance/SKILL.md)的 `--apply` 會改動 YouTube 播放清單。
 
-需要 Node 24 以上。
+## 驗證與交接
 
-## 授權
+```sh
+npm test
+python -m unittest discover -s tests
+```
 
-範本程式碼採用 [MIT 授權](LICENSE)。
+比稿頁的 HTTP 介面是本機模擬。影片的 `review-draft.json` 只交付預覽雜湊、分段與待審狀態。若有小屋原始碼，可執行 `node tests/room.mjs ../pa-cafe/shared/production.ts out/starter-film/review-draft.json` 驗格式。選案、審片決定、串接帳號與發布排程由使用端管理。
 
-**Remotion 不是 MIT 授權。** 這個範本只是依賴 Remotion，算圖時 Remotion 在你自己的電腦上執行。你是否需要 Remotion 的公司授權，由你依 [Remotion 授權條款](https://www.remotion.dev/license) 自行判斷並負責。PA Cafe 小屋只呈現你回報的結果，不執行 Remotion，也不替你取得授權。
-
-The template's own code is MIT. Remotion is licensed separately: it runs on your computer when you render, and you are responsible for complying with the [Remotion license](https://www.remotion.dev/license). PA Cafe only displays what you report; it does not run Remotion.
+程式和原創範例圖沿用 [MIT](LICENSE)。示範用的 Window Study 是 Noto Sans TC 900 的改名字型子集，取自 `@fontsource/noto-sans-tc@5.3.2`，附 [SIL OFL 1.1](examples/starter/assets/OFL.txt)。製作其他文案時，在自己的程式指定涵蓋該語言的完整字型。
