@@ -247,6 +247,15 @@ pub fn load(work: &str, args: &[String]) -> Answer<Movie> {
     if !((w == 1920 && h == 1080) || (w == 1080 && h == 1920)) {
         return Err("source_size");
     }
+    let spec = format!("{}/output.json", dir);
+    if fs::symlink_metadata(spec.as_str()).is_ok() {
+        watch(work, spec.as_str(), &mut watched)?;
+        let aspect = if w > h { "16:9" } else { "9:16" };
+        let filter = ". == [{aspect:$aspect,resolution:\"1080p\",fps:30}]";
+        if invoke(work, &["jq", "-es", "--arg", "aspect", aspect, filter, spec.as_str()]).is_err() {
+            return Err("output_mismatch");
+        }
+    }
     if still {
         if field(meta, "codec_name") != "png" {
             return Err("expected_png");

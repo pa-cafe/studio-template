@@ -29,7 +29,7 @@ async function load(){
  try{const m=await(await fetch('/meta')).json();if(meta?.token!==m.token){
  const pos=audio.currentTime;audio.pause();generation++;painted=-1;meta=m;pausedFrame=null;audio.src='/'+m.revision+'/audio';audio.currentTime=pos;seek.max=m.frames-1;
  cues.replaceChildren(...m.cues.map(([s,e,line])=>{const b=document.createElement('button'),t=document.createElement('time');t.textContent=stamp(s);b.append(t,line);b.onclick=()=>select(Math.ceil(s*m.fps));return b}));active=undefined;
- }status.textContent=(m.approved?'已確認':'審閱中')+' · '+m.revision.slice(0,10)+' · '+m.width+' × '+m.height+' · '+m.fps+' fps';approve.disabled=m.approved;
+ }status.textContent=(m.approved?'已確認':'審閱中')+' · '+m.revision.slice(0,10)+' · '+m.width+' × '+m.height+' · '+m.fps+' fps'+(m.target?' · 成片 '+m.target:'');approve.disabled=m.approved;
  }catch{status.textContent='正在載入版本…';approve.disabled=true}finally{switching=false}
 }
 seek.oninput=()=>select(Number(seek.value));$('#prev').onclick=()=>{audio.pause();select(+seek.value-1)};$('#next').onclick=()=>{audio.pause();select(+seek.value+1)};

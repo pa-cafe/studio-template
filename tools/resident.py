@@ -8,7 +8,31 @@ import subprocess
 import sys
 from zipfile import ZipFile, ZIP_DEFLATED
 
+from .encode import output_spec, read_output, verify_output
 from .footage import inspect
+
+
+def initialize(args):
+    if args.from_production:
+        if args.aspect or args.resolution or args.fps:
+            raise ValueError("Use the assigned output or set local options, not both")
+        data = json.loads(args.from_production.read_text(encoding='utf-8'))
+        film = data.get('production', data) if isinstance(data, dict) else None
+        if not isinstance(film, dict) or not isinstance(film.get('output'), dict):
+            raise ValueError("Missing production.output. Check the assignment before starting.")
+        spec = film['output']
+    else:
+        spec = dict(aspect=args.aspect or '16:9', resolution=args.resolution or '1080p', fps=args.fps or 30)
+    (width, height), fps = output_spec(spec)
+    if args.renderer == 'pa-media' and (spec['resolution'] != '1080p' or fps != 30):
+        raise ValueError("pa-media supports 1080p at 30 fps only. Use tools.encode for this assignment.")
+    if args.output.exists():
+        if read_output(args.output) != spec:
+            raise ValueError("Output already set. Use a new file for a different version.")
+    else:
+        with args.output.open('x', encoding='utf-8') as f:
+            f.write(json.dumps(spec, indent=2) + '\n')
+    return dict(output=spec, width=width, height=height, spec=str(args.output))
 
 
 def pack(target):
@@ -37,7 +61,9 @@ def inventory(clips):
             'footage': [dict(name=p.name, **inspect(p)) for p in clips]}
 
 
-def review(video, cover, title, alignment=None, inputs=()):
+def review(video, cover, title, alignment=None, inputs=(), *, spec=None, master=False):
+    if master and spec is None:
+        raise ValueError("Run init or pass --spec before checking the master")
     if not title.strip() or not cover.is_file():
         raise ValueError('Provide title and thumbnail')
     picture = inspect(cover)
@@ -53,6 +79,8 @@ def review(video, cover, title, alignment=None, inputs=()):
     clip = inspect(video)
     if not clip['audio'] or not clip['fps'] or clip['durationSec'] <= 0:
         raise ValueError('Expected a playable cut with audio')
+    if spec is not None:
+        verify_output(video, spec, preview=not master)
     audio = subprocess.check_output([
         'ffmpeg', '-v', 'error', '-xerror', '-nostdin', '-i', str(video.resolve()),
         '-map', '0:a:0', '-ac', '1', '-ar', '8000', '-f', 's16le', '-',
@@ -70,6 +98,8 @@ def review(video, cover, title, alignment=None, inputs=()):
         counts = len(audit_audio(alignment, video, clip['fps']))
         files.extend(alignment / s for s in ('voice.wav','captions.srt','cues.json'))
     data = dict(title=title, video=clip, cover=picture['sha256'], supporting=[digest(p) for p in files], checkedCues=counts)
+    if spec is not None:
+        data.update(output=spec, master=master)
     data['hash'] = hashlib.sha256(json.dumps(data,sort_keys=True).encode()).hexdigest()
     return data
 
@@ -77,6 +107,13 @@ def review(video, cover, title, alignment=None, inputs=()):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest='action', required=True)
+    init = sub.add_parser('init', help='Set the delivery format before composing the film')
+    init.add_argument('--aspect', choices=['16:9', '9:16'])
+    init.add_argument('--resolution', type=str.lower, choices=['1080p', '4k'])
+    init.add_argument('--fps', type=int, choices=[30, 60])
+    init.add_argument('--from-production', type=Path, help='Read production_get or its production object')
+    init.add_argument('--renderer', choices=['python', 'pa-media'], default='python')
+    init.add_argument('-o', '--output', type=Path, default=Path('output.json'))
     sub.add_parser('pack').add_argument('target', type=Path)
     sub.add_parser('inspect').add_argument('clips', nargs='*', type=Path)
     check = sub.add_parser('review')
@@ -85,9 +122,21 @@ if __name__ == '__main__':
     check.add_argument('title')
     check.add_argument('--alignment', type=Path)
     check.add_argument('--input', type=Path, action='append', default=[])
+    check.add_argument('--spec', type=Path, help='Delivery settings, defaults to output.json when present')
+    check.add_argument('--master', action='store_true', help='Require the exact final dimensions and frame rate')
     args = parser.parse_args()
-    if args.action == 'pack':
-        pack(args.target)
-    else:
-        result = inventory(args.clips) if args.action == 'inspect' else review(args.video, args.cover, args.title, args.alignment, args.input)
-        print(json.dumps(result, ensure_ascii=False, indent=2))
+    try:
+        if args.action == 'pack':
+            pack(args.target)
+            sys.exit(0)
+        if args.action == 'init':
+            result = initialize(args)
+        elif args.action == 'inspect':
+            result = inventory(args.clips)
+        else:
+            path = args.spec or Path('output.json')
+            spec = read_output(path) if args.spec or path.exists() else None
+            result = review(args.video, args.cover, args.title, args.alignment, args.input, spec=spec, master=args.master)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+    print(json.dumps(result, ensure_ascii=False, indent=2))
