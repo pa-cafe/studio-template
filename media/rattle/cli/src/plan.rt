@@ -1,0 +1,453 @@
+use std::fs;
+use crate::audio;
+use crate::base::{Answer, digest, file, invoke, option, sha, size, field};
+use crate::brand::{self, Brand};
+use crate::cache::Piece;
+use crate::image;
+use crate::text::{self, Cue};
+use media::{timeline, captions};
+
+pub const FPS: u8 = 30;
+
+#[derive(Drop)]
+pub struct Movie {
+    pub source: String,
+    pub still: bool,
+    pub w: usize,
+    pub h: usize,
+    pub voice: String,
+    pub mix: String,
+    pub count: u32,
+    pub kit: Brand,
+    pub cues: Vec<Cue>,
+    pub script: String,
+    pub script_hash: String,
+    pub id: String,
+    pub visual: String,
+    pub audio: String,
+    pub extra: String,
+    pub bounds: Vec<u64>,
+    pub locked: bool,
+    watched: Vec<(String, String)>,
+}
+
+#[unconfined]
+fn watch(work: &str, path: &str, files: &mut Vec<(String, String)>) -> Answer<String> {
+    let id = sha(work, path)?;
+    files.push((path.to_string(), id.clone()));
+    Ok(id)
+}
+
+#[unconfined]
+fn one(dir: &str, choices: &[&str]) -> Answer<String> {
+    let mut result = String::new();
+    for name in choices {
+        let path = format!("{}/{}", dir, name);
+        if fs::symlink_metadata(path.as_str()).is_ok() {
+            if !result.is_empty() {
+                return Err("expected_one_file");
+            }
+            size(path.as_str())?;
+            result = path;
+        }
+    }
+    if result.is_empty() {
+        return Err("expected_one_file");
+    }
+    Ok(result)
+}
+
+pub fn frame(ms: u32) -> u64 {
+    timeline::frame(ms, FPS)
+}
+
+fn validate(cues: &[Cue], count: u32) -> Answer<()> {
+    let mut last = 0;
+    for cue in cues {
+        let a = frame(cue.start);
+        let b = frame(cue.end);
+        if !timeline::in_bounds(cue.end, FPS, count) {
+            return Err("past_end");
+        }
+        if !captions::fits(last, a, b, count as u64) {
+            return Err("empty_frame_range");
+        }
+        if cue.line.as_str().chars().count() > 160 {
+            return Err("title_too_long");
+        }
+        last = b;
+    }
+    Ok(())
+}
+
+fn lock(master: &[Cue], edited: &[Cue]) -> Answer<()> {
+    if master.len() != edited.len() {
+        return Err("cue_count");
+    }
+    for i in 0..master.len() {
+        if master[i].start != edited[i].start || master[i].end != edited[i].end {
+            return Err("timing_locked");
+        }
+    }
+    Ok(())
+}
+
+fn state<'a>(cues: &'a [Cue], index: &mut usize, at: u64, limit: u64) -> (&'a str, u64) {
+    while *index < cues.len() && frame(cues[*index].end) <= at {
+        *index += 1;
+    }
+    if *index >= cues.len() {
+        return ("", limit);
+    }
+    let current = &cues[*index];
+    let start = frame(current.start);
+    let end = frame(current.end);
+    if captions::at(at, start, end, 1) == 1 {
+        (current.line.as_str(), end)
+    } else {
+        ("", start)
+    }
+}
+
+fn changes(left: &[Cue], right: &[Cue], limit: u64) -> Answer<String> {
+    let mut i = 0;
+    let mut j = 0;
+    let mut at = 0;
+    let mut first = 0;
+    let mut open = false;
+    let mut ranges = String::new();
+    let mut changed = 0u64;
+    while at < limit {
+        let (a, x) = state(left, &mut i, at, limit);
+        let (b, y) = state(right, &mut j, at, limit);
+        let end = x.min(y);
+        if end <= at || end > limit {
+            return Err("invalid_interval");
+        }
+        if a != b {
+            if !open {
+                first = at;
+                open = true;
+            }
+            changed = changed.saturating_add(end - at);
+        }
+        if open && (a == b || end == limit) {
+            if !ranges.is_empty() {
+                ranges.push(',');
+            }
+            let stop = if a == b { at } else { end };
+            ranges.push_str(format!("[{},{}]", first, stop).as_str());
+            open = false;
+        }
+        at = end;
+    }
+    Ok(format!(
+        "\"changed_ranges\":[{}],\"changed_frames\":{},",
+        ranges, changed
+    ))
+}
+
+#[unconfined]
+fn video_packets(work: &str, path: &str, meta: &str, count: u32) -> Answer<()> {
+    let Some((a, b)) = field(meta, "time_base").split_once('/') else {
+        return Err("video_timing");
+    };
+    let Ok(num) = a.parse::<u32>() else {
+        return Err("video_timing");
+    };
+    let Ok(den) = b.parse::<u32>() else {
+        return Err("video_timing");
+    };
+    let rate = (num as u64) * 30;
+    if rate == 0 || den == 0 || (den as u64) % rate != 0 {
+        return Err("video_timing");
+    }
+    let ticks = den as u64 / rate;
+    let data = invoke(
+        work,
+        &[
+            "ffprobe",
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-select_streams",
+            "V:0",
+            "-show_entries",
+            "packet=pts,duration",
+            "-of",
+            "csv=p=0",
+            path,
+        ],
+    )?;
+    let mut times = Vec::new();
+    for row in data.as_str().lines() {
+        let mut fields = row.split(',');
+        let Ok(at) = fields.next().ok_or("video_timing")?.parse::<u64>() else {
+            return Err("video_timing");
+        };
+        if fields.next().ok_or("video_timing")?.parse::<u64>().ok() != Some(ticks) {
+            return Err("video_timing");
+        }
+        times.push(at);
+    }
+    if times.len() != count as usize {
+        return Err("video_timing");
+    }
+    times.as_mut_slice().sort_by_key(|n| *n);
+    for i in 0..times.len() {
+        if times[i] != (i as u64).saturating_mul(ticks) {
+            return Err("video_timing");
+        }
+    }
+    Ok(())
+}
+
+#[unconfined]
+pub fn load(work: &str, args: &[String]) -> Answer<Movie> {
+    if args.len() < 2 {
+        return Err("expected_input");
+    }
+    let folder = file(args[1].as_str());
+    let dir = folder.as_str();
+    let mut watched = Vec::new();
+    let source = one(dir, &["source.png", "source.mp4"])?;
+    let font = one(dir, &["font.ttf", "font.otf", "font.ttc"])?;
+    let font_id = image::font(work, font.as_str())?;
+    watched.push((font, font_id.clone()));
+    let source_id = watch(work, source.as_str(), &mut watched)?;
+    let voice = format!("{}/voice.wav", dir);
+    let voice_id = watch(work, voice.as_str(), &mut watched)?;
+    let recording = audio::probe(work, voice.as_str())?;
+    if !field(recording.as_str(), "codec_name").starts_with("pcm_") {
+        return Err("expected_pcm");
+    }
+    let samples = audio::samples(recording.as_str())?;
+    if samples > 0xffffffffu64 * 1600 {
+        return Err("audio_length");
+    }
+    let count = ((samples + 1599) / 1600) as u32;
+    if count < 3 {
+        return Err("short_recording");
+    }
+    let mut mix = format!("{}/mix.wav", dir);
+    if fs::symlink_metadata(mix.as_str()).is_err() {
+        mix = voice.clone();
+    }
+    let mix_id = if mix == voice {
+        voice_id.clone()
+    } else {
+        watch(work, mix.as_str(), &mut watched)?
+    };
+    let still = source.as_str().ends_with(".png");
+    let stream = image::probe(work, source.as_str())?;
+    let meta = stream.as_str();
+    let (w, h) = image::dimensions(meta)?;
+    if !((w == 1920 && h == 1080) || (w == 1080 && h == 1920)) {
+        return Err("source_size");
+    }
+    if still {
+        if field(meta, "codec_name") != "png" {
+            return Err("expected_png");
+        }
+    } else if field(meta, "avg_frame_rate") != "30/1"
+        || field(meta, "r_frame_rate") != "30/1"
+        || field(meta, "nb_frames").parse::<u32>().ok() != Some(count)
+        || field(meta, "start_pts") != "0"
+    {
+        return Err("video_timing");
+    }
+    if !still {
+        video_packets(work, source.as_str(), meta, count)?;
+    }
+    if mix != voice {
+        let track = audio::probe(work, mix.as_str())?;
+        if !field(track.as_str(), "codec_name").starts_with("pcm_") {
+            return Err("expected_pcm");
+        }
+        if audio::samples(track.as_str())?.abs_diff(samples) > 1599 {
+            return Err("audio_length");
+        }
+    }
+    let kit = brand::load(work, args)?;
+    let original = format!("{}/cues.json", dir);
+    let master_id = watch(work, original.as_str(), &mut watched)?;
+    let master = text::track(work, original.as_str())?;
+    validate(master.as_slice(), count)?;
+    let arg = option(args, "--cues");
+    let script = if arg.is_empty() { original } else { file(arg) };
+    let script_hash = watch(work, script.as_str(), &mut watched)?;
+    let cues = text::track(work, script.as_str())?;
+    validate(cues.as_slice(), count)?;
+    let locked = crate::base::index(args, "--draft") == args.len();
+    if locked {
+        lock(master.as_slice(), cues.as_slice())?;
+    }
+    let mut extra = String::new();
+    let base = option(args, "--base");
+    if !base.is_empty() {
+        let path = file(base);
+        watch(work, path.as_str(), &mut watched)?;
+        let before = text::track(work, path.as_str())?;
+        validate(before.as_slice(), count)?;
+        extra = changes(before.as_slice(), cues.as_slice(), count as u64)?;
+    }
+    let mut bounds = vec![0u64];
+    let mut last = 0;
+    for cue in &master {
+        let cut = frame(cue.start);
+        if cut.saturating_sub(last) >= 3 && (count as u64).saturating_sub(cut) >= 3 {
+            bounds.push(cut);
+            last = cut;
+        }
+    }
+    bounds.push(count as u64);
+    let Ok(exe) = std::env::current_exe() else {
+        return Err("engine_path");
+    };
+    let engine = sha(work, exe.as_path().to_str().ok_or("engine_path")?)?;
+    let ffmpeg = invoke(work, &["ffmpeg", "-version"])?;
+    let visual = digest(
+        work,
+        format!(
+            "video-1|{}|{}|{}|{}|{}|{}|{}",
+            source_id, font_id, kit.visual, count, engine, still, ffmpeg
+        )
+        .as_str(),
+    )?;
+    let audio = digest(work, format!("aac-1|{}|{}|{}", mix_id, engine, ffmpeg).as_str())?;
+    let id = digest(
+        work,
+        format!(
+            "{}|{}|{}|{}|{}|{}|{}",
+            visual, audio, voice_id, master_id, script_hash, kit.identity, locked
+        )
+        .as_str(),
+    )?;
+    let pin = option(args, "--expect-id");
+    if !pin.is_empty() && pin != id.as_str() {
+        return Err("stale_preview");
+    }
+    Ok(Movie {
+        source,
+        still,
+        w,
+        h,
+        voice,
+        mix,
+        count,
+        kit,
+        cues,
+        script,
+        script_hash,
+        id,
+        visual,
+        audio,
+        extra,
+        bounds,
+        locked,
+        watched,
+    })
+}
+
+impl Movie {
+    #[unconfined]
+    pub fn check(&self, work: &str) -> Answer<()> {
+        self.kit.check(work)?;
+        for item in &self.watched {
+            if sha(work, item.0.as_str())?.as_str() != item.1.as_str() {
+                return Err("inputs_changed");
+            }
+        }
+        Ok(())
+    }
+
+    pub fn details(&self) -> String {
+        format!(
+            "\"id\":\"{}\",{}{}\"timing_locked\":{},\"fps\":30,\"frames\":{},\"captions\":{}",
+            self.id,
+            self.kit.identity,
+            self.extra,
+            self.locked,
+            self.count,
+            self.cues.len()
+        )
+    }
+
+    #[unconfined]
+    pub fn parts(&self, work: &str, dir: &str) -> Answer<Vec<Piece>> {
+        let mut pieces = Vec::new();
+        let mut index = 0;
+        for i in 1..self.bounds.len() {
+            let a = self.bounds[i - 1];
+            let b = self.bounds[i];
+            let mut spec = format!("{}|{}|{}", self.visual, a, b);
+            while index < self.cues.len() && frame(self.cues[index].end) <= a {
+                index += 1;
+            }
+            for j in index..self.cues.len() {
+                let cue = &self.cues[j];
+                if frame(cue.start) >= b {
+                    break;
+                }
+                spec.push_str(
+                    format!(
+                        "\n{} {} {}",
+                        a.max(frame(cue.start)),
+                        b.min(frame(cue.end)),
+                        cue.line
+                    )
+                    .as_str(),
+                );
+            }
+            let key = digest(work, spec.as_str())?;
+            pieces.push(Piece {
+                start: a,
+                end: b,
+                key,
+                path: format!("{}/part-{}.mp4", dir, a),
+                hash: String::new(),
+                reused: false,
+            });
+        }
+        pieces.push(Piece {
+            start: 0,
+            end: 0,
+            key: self.audio.clone(),
+            path: format!("{}/mix.mp4", dir),
+            hash: String::new(),
+            reused: false,
+        });
+        Ok(pieces)
+    }
+}
+
+pub fn stats(parts: &[Piece]) -> String {
+    let mut reused = 0usize;
+    let mut frames = 0u64;
+    let mut missing = String::new();
+    let mut sound = false;
+    for p in parts {
+        if p.end == 0 {
+            sound = p.reused;
+            continue;
+        }
+        if p.reused {
+            reused = reused.saturating_add(1);
+            continue;
+        }
+        if !missing.is_empty() {
+            missing.push(',');
+        }
+        missing.push_str(format!("[{},{}]", p.start, p.end).as_str());
+        frames = frames.saturating_add(p.end.saturating_sub(p.start));
+    }
+    format!(
+        "\"segments\":{},\"reused\":{},\"encode_ranges\":[{}],\"encode_frames\":{},\"reuse_audio\":{}",
+        parts.len().saturating_sub(1),
+        reused,
+        missing,
+        frames,
+        sound
+    )
+}

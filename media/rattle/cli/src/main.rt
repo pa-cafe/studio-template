@@ -1,0 +1,119 @@
+mod audit;
+mod output;
+mod plan;
+mod cache;
+mod art;
+mod image;
+mod brand;
+mod audio;
+mod base;
+mod text;
+mod app;
+use media::{timeline, captions, redraw};
+use std::io::{self, Read, Write};
+
+#[unconfined]
+fn active(cues: &[(u64, u64, u32)], index: &mut usize, n: u64) -> u32 {
+    while *index < cues.len() && cues[*index].1 <= n {
+        *index += 1;
+    }
+    if *index >= cues.len() {
+        return 0;
+    }
+    let (start, end, id) = cues[*index];
+    captions::at(n, start, end, id)
+}
+
+#[unconfined]
+fn plan() {
+    let input = io::read_to_string(io::stdin()).unwrap();
+    let mut lines = input.lines();
+    let (fps, count) = lines.next().unwrap().split_once(' ').unwrap();
+    let fps = fps.parse::<u8>().unwrap();
+    let limit = count.parse::<u32>().unwrap();
+    let count = limit as u64;
+    assert!(fps > 0 && count > 0);
+    let mut tracks: [Vec<(u64, u64, u32)>; 2] = [Vec::new(), Vec::new()];
+    let mut previous_ms = [0u32; 2];
+    for line in lines {
+        let (track, rest) = line.split_once(' ').unwrap();
+        let (a, rest) = rest.split_once(' ').unwrap();
+        let (b, id) = rest.split_once(' ').unwrap();
+        let k = track.parse::<usize>().unwrap();
+        assert!(k < 2);
+        let track = &mut tracks[k];
+        let start_ms = a.parse::<u32>().unwrap();
+        assert!(previous_ms[k] <= start_ms);
+        let start = timeline::frame(start_ms, fps);
+        let end_ms = b.parse::<u32>().unwrap();
+        assert!(timeline::in_bounds(end_ms, fps, limit));
+        let end = timeline::frame(end_ms, fps);
+        let id = id.parse::<u32>().unwrap();
+        let previous = if let Some(last) = track.last() { last.1 } else { 0 };
+        assert!(id > 0 && captions::fits(previous, start, end, count));
+        previous_ms[k] = end_ms;
+        track.push((start, end, id));
+    }
+    let mut left = 0;
+    let mut right = 0;
+    let mut begin = 0;
+    let mut id = 0;
+    let mut dirty = false;
+    for n in 0..count {
+        let old = active(&tracks[0], &mut left, n);
+        let new = active(&tracks[1], &mut right, n);
+        let changed = redraw::changed(old, new);
+        if new != id || changed != dirty {
+            if begin < n {
+                println!("{} {} {} {}", begin, n, id, dirty as u8);
+            }
+            begin = n;
+            id = new;
+            dirty = changed;
+        }
+    }
+    println!("{} {} {} {}", begin, count, id, dirty as u8);
+}
+
+fn composite(rgb: &mut [u8], stamp: &[u8], pixels: usize) {
+    assert!(pixels <= 67108864);
+    assert!(rgb.len() == pixels * 3 && stamp.len() == pixels * 4);
+    for p in 0..pixels {
+        let alpha = stamp[p * 4 + 3];
+        if alpha != 0 {
+            for channel in 0..3 {
+                let i = p * 3 + channel;
+                rgb[i] = redraw::blend(rgb[i], stamp[p * 4 + channel], alpha);
+            }
+        }
+    }
+}
+
+#[unconfined]
+fn paint(pixels: usize, frames: usize) {
+    assert!(pixels <= 67108864);
+    let mut input = io::stdin();
+    let mut output = io::stdout();
+    let mut stamp = vec![0u8; pixels * 4];
+    let mut rgb = vec![0u8; pixels * 3];
+    input.read_exact(&mut stamp).unwrap();
+    for _ in 0..frames {
+        input.read_exact(&mut rgb).unwrap();
+        composite(&mut rgb, &stamp, pixels);
+        output.write_all(&rgb).unwrap();
+    }
+}
+
+#[unconfined]
+fn main() {
+    let mut args = std::env::args().skip(1);
+    match args.next().unwrap().as_str() {
+        "cli" => app::run(),
+        "plan" => plan(),
+        "paint" => paint(
+            args.next().unwrap().parse().unwrap(),
+            args.next().unwrap().parse().unwrap(),
+        ),
+        _ => panic!("expected plan or paint"),
+    }
+}

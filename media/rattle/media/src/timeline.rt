@@ -1,0 +1,11 @@
+pub fn frame(ms: u32, fps: u8) -> u64
+    ensures { (1000 * result ≤ ms * fps + 500) × (ms * fps < 1000 * result + 500) }
+{
+    (ms as u64 * fps as u64 + 500) / 1000
+}
+
+pub fn in_bounds(ms: u32, fps: u8, count: u32) -> bool
+    ensures { (result ≡ true) ↔ (ms * fps ≤ count * 1000) }
+{
+    ms as u64 * fps as u64 <= count as u64 * 1000
+}

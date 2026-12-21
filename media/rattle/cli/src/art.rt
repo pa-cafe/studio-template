@@ -1,0 +1,406 @@
+use std::fs;
+use crate::base::{Answer, add, execute, write};
+use crate::brand::Brand;
+use media::redraw;
+
+#[derive(Drop)]
+struct Mask {
+    pixels: Vec<u8>,
+    width: usize,
+    height: usize,
+    x: usize,
+    y: usize,
+}
+
+impl Mask {
+    fn at(&self, x: usize, y: usize) -> u8 {
+        if x >= self.width || y >= self.height {
+            return 0;
+        }
+        if self.y >= 256 || y >= 256 || self.x >= 4096 || x >= 4096 {
+            return 0;
+        }
+        let n = (self.y + y) * 4096 + self.x + x;
+        if n < self.pixels.len() { self.pixels[n] } else { 0 }
+    }
+}
+
+fn crop(data: Vec<u8>) -> Answer<Mask> {
+    if data.len() != 4096 * 256 {
+        return Err("font_mask");
+    }
+    let mut x = 4096;
+    let mut y = 256;
+    let mut right = 0;
+    let mut bottom = 0;
+    for n in 0..data.len() {
+        if data[n] == 0 {
+            continue;
+        }
+        x = x.min(n % 4096);
+        y = y.min(n / 4096);
+        right = right.max(n % 4096 + 1);
+        bottom = bottom.max(n / 4096 + 1);
+    }
+    if x >= right || y >= bottom {
+        return Err("empty_label");
+    }
+    Ok(Mask {
+        pixels: data,
+        width: right - x,
+        height: bottom - y,
+        x,
+        y,
+    })
+}
+
+#[unconfined]
+fn lettering(work: &str, text: &str, mut px: usize, limit: usize) -> Answer<Mask> {
+    if text.is_empty() {
+        return Ok(Mask {
+            pixels: Vec::new(),
+            width: 0,
+            height: 0,
+            x: 0,
+            y: 0,
+        });
+    }
+    if text.trim().is_empty() || text.chars().count() > 160 || text.chars().any(|c| (c as u32) < 32) {
+        return Err("invalid_title");
+    }
+    write(format!("{}/line", work).as_str(), text)?;
+    let raw = format!("{}/mask", work);
+    if limit > 16384 {
+        return Err("image_size");
+    }
+    while px >= 18 {
+        if px > 128 {
+            return Err("font_size");
+        }
+        let draw = format!(
+            "drawtext=fontfile={}/font:textfile={}/line:expansion=none:fontsize={}:fontcolor=white:x=24:y=24",
+            work, work, px
+        );
+        execute(&[
+            "ffmpeg",
+            "-y",
+            "-nostdin",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=4096x256:r=1,format=gray",
+            "-vf",
+            draw.as_str(),
+            "-frames:v",
+            "1",
+            "-threads",
+            "1",
+            "-pix_fmt",
+            "gray",
+            "-f",
+            "rawvideo",
+            raw.as_str(),
+        ])?;
+        let Ok(data) = fs::read(raw.as_str()) else {
+            return Err("font_mask");
+        };
+        let mask = crop(data)?;
+        if mask.x >= 4096 || mask.width > 4096 {
+            return Err("font_mask");
+        }
+        if mask.x + mask.width < 4080 && mask.width <= limit && mask.height < 220 {
+            return Ok(mask);
+        }
+        px = (px - 1).min(px * limit / mask.width.max(1));
+    }
+    Err("title_too_long")
+}
+
+#[derive(Drop)]
+pub struct Layer {
+    pub path: String,
+    pub w: usize,
+    pub h: usize,
+    pub x: usize,
+    pub y: usize,
+    pub start: u64,
+    pub end: u64,
+}
+
+fn shade(rgb: &mut Vec<u8>, bg: u32, fg: u32, alpha: u8, opacity: u8) {
+    rgb.push(redraw::blend(
+        ((bg >> 16) & 255) as u8,
+        ((fg >> 16) & 255) as u8,
+        alpha,
+    ));
+    rgb.push(redraw::blend(
+        ((bg >> 8) & 255) as u8,
+        ((fg >> 8) & 255) as u8,
+        alpha,
+    ));
+    rgb.push(redraw::blend((bg & 255) as u8, (fg & 255) as u8, alpha));
+    rgb.push(opacity);
+}
+
+fn inside(x: usize, y: usize, w: usize, h: usize, radius: usize) -> bool {
+    if x >= w || y >= h || radius > 128 {
+        return false;
+    }
+    let left = x.min(w - 1 - x);
+    let top = y.min(h - 1 - y);
+    if left >= radius || top >= radius {
+        return true;
+    }
+    (radius - left) * (radius - left) + (radius - top) * (radius - top) <= radius * radius
+}
+
+#[unconfined]
+fn save(path: &str, rgba: &[u8]) -> Answer<()> {
+    if fs::write(path, rgba).is_err() {
+        return Err("stamp_write");
+    }
+    Ok(())
+}
+
+#[unconfined]
+pub fn label(
+    work: &str,
+    kit: &Brand,
+    text: &str,
+    width: usize,
+    height: usize,
+    card: bool,
+    index: usize,
+) -> Answer<Layer> {
+    if width < 320 || height < 320 {
+        return Err("image_too_small");
+    }
+    if width > 16384 || height > 16384 {
+        return Err("image_size");
+    }
+    let px = if card {
+        (width.min(height) * 10 / 100).min(112)
+    } else if height > width {
+        64
+    } else {
+        60
+    };
+    let pad = if card { px * 2 / 3 } else { 32 };
+    let vertical = if card { px / 3 } else { 17 };
+    let bound = if card { width * 91 / 100 } else { width * 84 / 100 };
+    let mask = lettering(work, text, px, bound - 2 * pad)?;
+    if mask.width > 4096 || mask.height > 256 || pad > 128 || vertical > 128 {
+        return Err("font_mask");
+    }
+    let w = mask.width + pad * 2;
+    let h = mask.height + vertical * 2;
+    if w > width || h > height || w > 8192 || h > 512 {
+        return Err("label_size");
+    }
+    let mut rgba = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        for x in 0..w {
+            let alpha = if y >= vertical && x >= pad {
+                mask.at(x - pad, y - vertical)
+            } else {
+                0
+            };
+            if card {
+                let offset = (h - 1 - y) * pad / (3 * h);
+                let opacity = if x >= offset && x + pad / 3 < w + offset {
+                    255
+                } else {
+                    0
+                };
+                shade(&mut rgba, kit.gold, kit.ink, alpha, opacity);
+            } else {
+                let opacity = if inside(x, y, w, h, 18) { 255 } else { 0 };
+                let accent = x >= 12 && x < 19 && y >= 15 && y + 15 < h;
+                let color = if accent { kit.gold } else { kit.ink };
+                shade(&mut rgba, color, kit.cream, alpha, opacity);
+            }
+        }
+    }
+    let path = format!("{}/layer-{}.rgba", work, index);
+    save(path.as_str(), rgba.as_slice())?;
+    let shift = if card {
+        height * 55 / 1000 + h
+    } else if height > width {
+        380 + h / 2
+    } else {
+        124 + h / 2
+    };
+    if shift > height || shift < h {
+        return Err("label_size");
+    }
+    let y = height - shift;
+    Ok(Layer {
+        path,
+        w,
+        h,
+        x: (width - w) / 2,
+        y,
+        start: 0,
+        end: 0,
+    })
+}
+
+#[unconfined]
+pub fn signature(work: &str, kit: &Brand, width: usize) -> Answer<Layer> {
+    if width < 320 {
+        return Err("image_too_small");
+    }
+    let logo = format!("{}/logo.raw", work);
+    let filter = "format=rgba,scale=90:90:force_original_aspect_ratio=decrease,pad=90:90:(ow-iw)/2:(oh-ih)/2:color=black@0";
+    if execute(&[
+        "ffmpeg",
+        "-y",
+        "-nostdin",
+        "-v",
+        "error",
+        "-protocol_whitelist",
+        "file",
+        "-c:v",
+        "png",
+        "-i",
+        kit.logo.as_str(),
+        "-vf",
+        filter,
+        "-frames:v",
+        "1",
+        "-threads",
+        "1",
+        "-f",
+        "rawvideo",
+        logo.as_str(),
+    ])
+    .is_err()
+    {
+        return Err("invalid_brand");
+    }
+    let Ok(pixels) = fs::read(logo.as_str()) else {
+        return Err("invalid_brand");
+    };
+    if pixels.len() != 90 * 90 * 4 {
+        return Err("invalid_brand");
+    }
+    let mask = lettering(work, kit.name.as_str(), 32, 240.min(width - 148))?;
+    let named = mask.width > 0;
+    if mask.height > 62 || mask.width > 240 {
+        return Err("invalid_brand");
+    }
+    let w = if named { mask.width + 120 } else { 90 };
+    let h = 90;
+    let mut seen = false;
+    let mut rgba = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        for x in 0..w {
+            let mut opacity = 0;
+            let mut background = kit.ink;
+            if named && y >= 7 && y < 83 && inside(x, y - 7, w, 76, 37) {
+                opacity = 255;
+                if x < 3 || x + 3 >= w || y < 10 || y >= 80 || !inside(x - 3, y - 10, w - 6, 70, 34) {
+                    background = kit.gold;
+                }
+            }
+            if x < 90 {
+                let p = (y * 90 + x) * 4;
+                if p + 3 >= pixels.len() {
+                    return Err("invalid_brand");
+                }
+                let a = pixels[p + 3];
+                if a > 0 {
+                    seen = true;
+                }
+                let r = pixels[p] as u32;
+                let g = pixels[p + 1] as u32;
+                let b = pixels[p + 2] as u32;
+                let fg = (r << 16) + (g << 8) + b;
+                if opacity == 0 {
+                    shade(&mut rgba, fg, fg, 0, a);
+                } else {
+                    shade(&mut rgba, background, fg, a, 255);
+                }
+            } else {
+                let dy = (h - mask.height) / 2;
+                let a = if x >= 93 && y >= dy {
+                    mask.at(x - 93, y - dy)
+                } else {
+                    0
+                };
+                shade(&mut rgba, background, kit.cream, a, opacity);
+            }
+        }
+    }
+    if !seen {
+        return Err("invalid_brand");
+    }
+    let path = format!("{}/signature.rgba", work);
+    save(path.as_str(), rgba.as_slice())?;
+    let margin = (width / 28).min(36);
+    Ok(Layer {
+        path,
+        w,
+        h,
+        x: margin,
+        y: margin,
+        start: 0,
+        end: 0,
+    })
+}
+
+pub fn overlays(cmd: &mut Vec<String>, layers: &[Layer], prefix: &str, pixels: &str) {
+    let mut chain = format!("[0:V:0]{}format={}[base0]", prefix, pixels);
+    for n in 0..layers.len() {
+        let layer = &layers[n];
+        let size = format!("{}x{}", layer.w, layer.h);
+        add(
+            cmd,
+            &[
+                "-f",
+                "rawvideo",
+                "-pixel_format",
+                "rgba",
+                "-video_size",
+                size.as_str(),
+                "-framerate",
+                "30",
+                "-i",
+                layer.path.as_str(),
+            ],
+        );
+        let enabled = if layer.end == 0 {
+            String::new()
+        } else {
+            format!(":enable='gte(n,{})*lt(n,{})'", layer.start, layer.end)
+        };
+        chain.push_str(
+            format!(
+                ";[base{}][{}:v]overlay=x={}:y={}:format=rgb:eof_action=repeat{}[base{}]",
+                n,
+                n + 1,
+                layer.x,
+                layer.y,
+                enabled,
+                n + 1
+            )
+            .as_str(),
+        );
+    }
+    let output = format!("[base{}]", layers.len());
+    add(
+        cmd,
+        &[
+            "-filter_complex_threads",
+            "1",
+            "-filter_complex",
+            chain.as_str(),
+            "-map",
+            output.as_str(),
+            "-map_metadata",
+            "-1",
+        ],
+    );
+}

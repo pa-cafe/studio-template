@@ -1,0 +1,345 @@
+use std::fs;
+use crate::{art, audit, cache, plan};
+use crate::base::{Answer, add, copy, exec, execute, index, option, quoted, sha, size, write};
+use crate::cache::Piece;
+use crate::plan::{Movie, frame};
+
+fn decimal(us: u64) -> String {
+    format!("{}.{:06}", us / 1000000, us % 1000000)
+}
+
+fn timestamp(ms: u32) -> String {
+    format!(
+        "{:02}:{:02}:{:02},{:03}",
+        ms / 3600000,
+        ms / 60000 % 60,
+        ms / 1000 % 60,
+        ms % 1000
+    )
+}
+
+#[unconfined]
+fn subtitles(movie: &Movie, stage: &str) -> Answer<()> {
+    let mut srt = String::new();
+    for i in 0..movie.cues.len() {
+        let cue = &movie.cues[i];
+        srt.push_str(
+            format!(
+                "{}\n{} --> {}\n{}\n\n",
+                i + 1,
+                timestamp(cue.start),
+                timestamp(cue.end),
+                cue.line
+            )
+            .as_str(),
+        );
+    }
+    write(format!("{}/captions.srt", stage).as_str(), srt.as_str())?;
+    let script = format!("{}/cues.json", stage);
+    copy(movie.script.as_str(), script.as_str())
+}
+
+#[unconfined]
+fn layers(work: &str, movie: &Movie, start: u64, stop: u64) -> Answer<Vec<art::Layer>> {
+    let mut result = Vec::new();
+    if !movie.kit.logo.is_empty() {
+        result.push(art::signature(work, &movie.kit, movie.w)?);
+    }
+    for cue in &movie.cues {
+        let a = frame(cue.start);
+        if a >= stop {
+            break;
+        }
+        let b = frame(cue.end);
+        if b <= start {
+            continue;
+        }
+        let mut item = art::label(
+            work,
+            &movie.kit,
+            cue.line.as_str(),
+            movie.w,
+            movie.h,
+            false,
+            result.len(),
+        )?;
+        item.start = a.saturating_sub(start);
+        item.end = b.min(stop).saturating_sub(start);
+        result.push(item);
+    }
+    Ok(result)
+}
+
+#[unconfined]
+fn picture(work: &str, movie: &Movie, start: u64, stop: u64, target: &str, still: bool) -> Answer<()> {
+    if start >= stop || stop > movie.count as u64 {
+        return Err("frame_out_of_range");
+    }
+    let labels = layers(work, movie, start, stop)?;
+    let mut cmd = Vec::new();
+    add(
+        &mut cmd,
+        &[
+            "ffmpeg",
+            "-v",
+            "error",
+            "-xerror",
+            "-nostdin",
+            "-protocol_whitelist",
+            "file",
+            "-threads",
+            "2",
+        ],
+    );
+    if movie.still {
+        add(&mut cmd, &["-framerate", "30", "-loop", "1"]);
+    } else if start > 0 {
+        let seconds = decimal(start * 1000000 / 30);
+        add(&mut cmd, &["-ss", seconds.as_str()]);
+    }
+    add(&mut cmd, &["-i", movie.source.as_str()]);
+    art::overlays(&mut cmd, labels.as_slice(), "setpts=PTS-STARTPTS,", "rgb24");
+    let count = (stop - start).to_string();
+    add(&mut cmd, &["-an", "-frames:v", count.as_str()]);
+    if still {
+        add(&mut cmd, &["-pix_fmt", "rgb24", "-threads", "1"]);
+    } else {
+        add(
+            &mut cmd,
+            &[
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-threads",
+                "3",
+                "-crf",
+                "18",
+                "-pix_fmt",
+                "yuv420p",
+                "-flags",
+                "+cgop",
+                "-bf",
+                "0",
+                "-g",
+                count.as_str(),
+                "-sc_threshold",
+                "0",
+                "-x264-params",
+                "open-gop=0",
+                "-video_track_timescale",
+                "90000",
+            ],
+        );
+    }
+    cmd.push(target.to_string());
+    exec(cmd.as_slice())?;
+    if size(target)? == 0 {
+        return Err("empty_picture");
+    }
+    Ok(())
+}
+
+#[unconfined]
+pub fn preview(work: &str, movie: &Movie, args: &[String], stage: &str) -> Answer<String> {
+    let mut frames = Vec::new();
+    let at = index(args, "--frames");
+    if at >= args.len() {
+        return Err("expected_frames");
+    }
+    for i in at + 1..args.len() {
+        let raw = args[i].as_str();
+        if raw.starts_with('-') {
+            break;
+        }
+        let Ok(n) = raw.parse::<u32>() else {
+            return Err("frame_out_of_range");
+        };
+        if n >= movie.count {
+            return Err("frame_out_of_range");
+        }
+        if !frames.iter().any(|&item| item == n) {
+            frames.push(n);
+        }
+    }
+    if frames.is_empty() {
+        return Err("expected_frames");
+    }
+    frames.as_mut_slice().sort_by_key(|n| *n);
+    let mut images = String::new();
+    for &n in &frames {
+        let name = format!("frame-{:06}.png", n);
+        let dest = format!("{}/{}", stage, name);
+        picture(work, movie, n as u64, n as u64 + 1, dest.as_str(), true)?;
+        if !images.is_empty() {
+            images.push(',');
+        }
+        images.push_str(
+            format!(
+                "{{\"frame\":{},\"file\":\"{}\",\"sha256\":\"{}\"}}",
+                n,
+                name,
+                sha(work, dest.as_str())?
+            )
+            .as_str(),
+        );
+    }
+    movie.check(work)?;
+    let report = format!(
+        "{{\"status\":\"previewed\",{},\"images\":[{}]}}",
+        movie.details(),
+        images
+    );
+    write(format!("{}/preview.json", stage).as_str(), report.as_str())?;
+    Ok(report)
+}
+
+#[unconfined]
+fn build(work: &str, movie: &Movie, parts: &mut [Piece]) -> Answer<()> {
+    for part in parts {
+        let path = part.path.as_str();
+        if !part.reused {
+            if part.end == 0 {
+                execute(&[
+                    "ffmpeg",
+                    "-v",
+                    "error",
+                    "-xerror",
+                    "-nostdin",
+                    "-protocol_whitelist",
+                    "file",
+                    "-i",
+                    movie.mix.as_str(),
+                    "-map",
+                    "0:a:0",
+                    "-map_metadata",
+                    "-1",
+                    "-c:a",
+                    "aac",
+                    "-b:a",
+                    "192k",
+                    path,
+                ])?;
+            } else {
+                picture(work, movie, part.start, part.end, path, false)?;
+            }
+        }
+        let checksum = sha(work, path)?;
+        if part.reused && checksum != part.hash {
+            return Err("cache_changed");
+        }
+        part.hash = checksum;
+    }
+    Ok(())
+}
+
+#[unconfined]
+fn join(dir: &str, parts: &[Piece], video: &str) -> Answer<String> {
+    let mut list = "ffconcat version 1.0\n".to_string();
+    let mut info = String::new();
+    let mut audio = String::new();
+    for p in parts {
+        if p.end == 0 {
+            audio = p.hash.clone();
+            continue;
+        }
+        if p.start >= p.end || p.end > 0xffffffff {
+            return Err("invalid_interval");
+        }
+        let a = (p.start * 1000000 + 15) / 30;
+        let b = (p.end * 1000000 + 15) / 30;
+        if a >= b {
+            return Err("invalid_interval");
+        }
+        list.push_str(format!("file part-{}.mp4\nduration {}\n", p.start, decimal(b - a)).as_str());
+        if !info.is_empty() {
+            info.push(',');
+        }
+        info.push_str(
+            format!(
+                "{{\"range\":[{},{}],\"key\":\"{}\",\"sha256\":\"{}\",\"reused\":{}}}",
+                p.start, p.end, p.key, p.hash, p.reused
+            )
+            .as_str(),
+        );
+    }
+    let path = format!("{}/parts.ffconcat", dir);
+    let sound = format!("{}/mix.mp4", dir);
+    write(path.as_str(), list.as_str())?;
+    execute(&[
+        "ffmpeg",
+        "-v",
+        "error",
+        "-xerror",
+        "-nostdin",
+        "-f",
+        "concat",
+        "-safe",
+        "1",
+        "-auto_convert",
+        "0",
+        "-i",
+        path.as_str(),
+        "-i",
+        sound.as_str(),
+        "-map",
+        "0:v:0",
+        "-map",
+        "1:a:0",
+        "-c",
+        "copy",
+        "-map_metadata",
+        "-1",
+        "-movflags",
+        "+faststart",
+        "-video_track_timescale",
+        "90000",
+        video,
+    ])?;
+    Ok(format!("\"pieces\":[{}],\"mix_sha256\":\"{}\"", info, audio))
+}
+
+#[unconfined]
+pub fn render(work: &str, movie: &Movie, args: &[String], stage: &str) -> Answer<String> {
+    let budget = cache::limit(option(args, "--cache-mib"), false)?;
+    let dir = cache::root(args);
+    let scratch = format!("{}/parts", stage);
+    let tmp = scratch.as_str();
+    if fs::create_dir(tmp).is_err() {
+        return Err("stage_parts");
+    }
+    let mut parts = movie.parts(work, tmp)?;
+    cache::lookup(work, dir.as_str(), parts.as_mut_slice(), true)?;
+    build(work, movie, parts.as_mut_slice())?;
+    let video = format!("{}/revision.mp4", stage);
+    let pieces = join(tmp, parts.as_slice(), video.as_str())?;
+    let checksum = sha(work, video.as_str())?;
+    subtitles(movie, stage)?;
+    if sha(work, format!("{}/cues.json", stage).as_str())? != movie.script_hash {
+        return Err("inputs_changed");
+    }
+    let checks = audit::check(work, movie, video.as_str(), checksum.as_str())?;
+    write(format!("{}/checks.json", stage).as_str(), checks.as_str())?;
+    movie.check(work)?;
+    let cache = cache::store(dir.as_str(), parts.as_slice(), budget)?;
+    let details = format!(
+        "\"status\":\"rendered\",{},{},\"sha256\":\"{}\",\"cues_sha256\":\"{}\",\"cache\":{}",
+        movie.details(),
+        plan::stats(parts.as_slice()),
+        checksum,
+        movie.script_hash,
+        cache
+    );
+    let manifest = format!(
+        "{{{},\"inputs\":{{\"visual\":{},\"audio\":{}}},{}}}",
+        details,
+        quoted(movie.visual.as_str()),
+        quoted(movie.audio.as_str()),
+        pieces
+    );
+    write(format!("{}/manifest.json", stage).as_str(), manifest.as_str())?;
+    if fs::remove_dir_all(tmp).is_err() {
+        return Err("stage_cleanup");
+    }
+    Ok(format!("{{{}}}", details))
+}

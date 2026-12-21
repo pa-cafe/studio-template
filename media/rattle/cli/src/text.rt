@@ -1,0 +1,115 @@
+use crate::base::{Answer, invoke, millis, quoted, write};
+
+#[derive(Drop)]
+pub struct Cue {
+    pub start: u32,
+    pub end: u32,
+    pub line: String,
+}
+
+#[unconfined]
+fn decode(work: &str, source: &str) -> Answer<String> {
+    let filter = "def field: if type == \"string\" and (index(\"\\u0000\")==null) then ., \"\\u0000\" else error(\"expected string\") end;\ndef ms: if type == \"number\" and .>=0 and .<=4294967.295 and (((.*1000)-(.*1000|round))|fabs)<0.000001 then (.*1000|round|tostring|field) else error(\"expected milliseconds\") end;\nif length!=1 then error(\"expected one value\") else .[0] end |\nif type==\"array\" then (\"cues\"|field), (.[]|if type==\"array\" and length==3 then (.[0]|ms),(.[1]|ms),(.[2]|field) else error(\"expected cue\") end)\nelif type==\"object\" and (.beats|type)==\"array\" then (\"beats\"|field),(.beats[]|(.id|field),(if has(\"narration\") then .narration else \"\" end|field))\nelse error(\"expected storyboard or cues\") end";
+    let Ok(data) = invoke(work, &["jq", "-sj", filter, source]) else {
+        return Err("invalid_text_source");
+    };
+    Ok(data)
+}
+
+fn parse(data: &str) -> Answer<Vec<Cue>> {
+    let mut parts = data.split('\0');
+    if parts.next() != Some("cues") {
+        return Err("expected_cues");
+    }
+    let mut cues = Vec::new();
+    let mut previous = 0;
+    while let Some(first) = parts.next() {
+        if first.is_empty() {
+            break;
+        }
+        let start = millis(first)?;
+        let end = millis(parts.next().ok_or("missing_end")?)?;
+        let line = parts.next().ok_or("missing_text")?;
+        if start < previous {
+            return Err("overlap");
+        }
+        if start >= end {
+            return Err("empty_frame_range");
+        }
+        if line.trim().is_empty() || line.chars().any(|c| (c as u32) < 32) {
+            return Err("expected_single_line");
+        }
+        previous = end;
+        cues.push(Cue {
+            start,
+            end,
+            line: line.to_string(),
+        });
+    }
+    if cues.is_empty() {
+        return Err("empty_text");
+    }
+    Ok(cues)
+}
+
+#[unconfined]
+pub fn track(work: &str, path: &str) -> Answer<Vec<Cue>> {
+    let data = decode(work, path)?;
+    parse(data.as_str())
+}
+
+#[unconfined]
+pub fn export(work: &str, source: &str, target: &str, beat: &str) -> Answer<String> {
+    if !source.ends_with(".json") {
+        return Err("expected_text_source");
+    }
+    let data = decode(work, source)?;
+    let mut body = String::new();
+    if data.as_str().starts_with("cues\0") {
+        if !beat.is_empty() {
+            return Err("expected_storyboard");
+        }
+        let cues = parse(data.as_str())?;
+        for cue in &cues {
+            body.push_str(cue.line.as_str());
+            body.push('\n');
+        }
+        write(target, body.as_str())?;
+        return Ok(format!("\"source\":\"captions\",\"cues\":{}", cues.len()));
+    }
+    let mut ids = Vec::new();
+    let mut chosen = String::new();
+    let mut found = false;
+    let mut parts = data.as_str().split('\0').skip(1);
+    while let Some(id) = parts.next() {
+        let Some(text) = parts.next() else {
+            break;
+        };
+        if id.trim().is_empty() || ids.iter().any(|&other| other == id) {
+            return Err("invalid_storyboard");
+        }
+        ids.push(id);
+        if !beat.is_empty() && beat != id {
+            continue;
+        }
+        found = true;
+        if text.trim().is_empty() {
+            continue;
+        }
+        if !body.is_empty() {
+            body.push('\n');
+            chosen.push(',');
+        }
+        body.push_str(text.trim());
+        body.push('\n');
+        chosen.push_str(quoted(id).as_str());
+    }
+    if !beat.is_empty() && !found {
+        return Err("unknown_beat");
+    }
+    if body.is_empty() {
+        return Err("empty_text");
+    }
+    write(target, body.as_str())?;
+    Ok(format!("\"source\":\"storyboard\",\"beats\":[{}]", chosen))
+}
