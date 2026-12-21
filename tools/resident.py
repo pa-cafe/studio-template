@@ -43,8 +43,12 @@ def review(video, cover, title, alignment=None, inputs=()):
     picture = inspect(cover)
     if (picture['width'], picture['height']) != (1280, 720) or picture['audio']:
         raise ValueError('Expected a 1280 × 720 thumbnail')
-    fmt = subprocess.check_output(['ffprobe','-v','error','-show_entries','stream=codec_name','-of','csv=p=0',str(cover.resolve())], text=True).strip()
-    if fmt not in ('mjpeg', 'png'):
+    info = json.loads(subprocess.check_output([
+        'ffprobe', '-v', 'error', '-show_entries', 'stream=codec_name:format=format_name',
+        '-of', 'json', str(cover.resolve()),
+    ]))
+    codecs = [s.get('codec_name') for s in info['streams']]
+    if codecs not in (['mjpeg'], ['png']) or info['format']['format_name'] not in ('image2', 'image2pipe', 'png_pipe', 'jpeg_pipe'):
         raise ValueError('Expected JPEG or PNG')
     clip = inspect(video)
     if not clip['audio'] or not clip['fps'] or clip['durationSec'] <= 0:

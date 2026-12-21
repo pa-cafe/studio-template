@@ -39,6 +39,14 @@ class Resident(unittest.TestCase):
             with self.assertRaises(ValueError):
                 review(video, cover, 'title')
 
+    def test_an_mjpeg_recording_cannot_stand_in_for_a_cover(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            clip = Path(tmp) / 'clip.avi'
+            subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=4:d=1',
+                            '-c:v', 'mjpeg', '-threads', '1', str(clip)], check=True)
+            with self.assertRaisesRegex(ValueError, 'JPEG or PNG'):
+                review(clip, clip, 'title')
+
     def test_silent_track_is_not_a_preview_voice(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

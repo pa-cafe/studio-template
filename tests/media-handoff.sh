@@ -39,6 +39,19 @@ run image /inputs/demo/source.png --brand /inputs/brand.json --brand-sha256 "$pi
 cmp "$work/local/image.png" "$work/pinned/image.png"
 jq -e --arg pin "$pin" '.brand.sha256==$pin' "$work/pinned/receipt.json"
 reject brand_hash_mismatch image /inputs/demo/source.png --brand /inputs/brand.json --brand-sha256 "$(printf '%064d' 0)" -o failure
+ffmpeg -v error -f lavfi -i 'testsrc2=s=512x360:r=30:d=1' -c:v mjpeg -q:v 3 -threads 1 "$in/clip.avi"
+reject frame_required image /inputs/clip.avi -o failure
+reject unexpected_frame image /inputs/demo/source.png --frame 0 -o failure
+run image /inputs/clip.avi --frame 10 -o clip
+jq -e '.source=="video" and .frame==10' "$work/clip/receipt.json"
+ffmpeg -v error -i "$in/clip.avi" -vf 'select=eq(n\,10),format=rgba' -frames:v 1 -f hash - >"$root/expected-frame"
+ffmpeg -v error -i "$work/clip/image.png" -vf format=rgba -f hash - | cmp "$root/expected-frame" -
+for pixels in ya8 ya16be; do
+    ffmpeg -v error -f lavfi -i "nullsrc=s=384x256,format=ya8,geq=lum=180:a='X*255/W',format=$pixels" -pix_fmt "$pixels" -frames:v 1 -threads 1 "$in/$pixels.png"
+    run image "/inputs/$pixels.png" -o "$pixels"
+    ffmpeg -v error -i "$in/$pixels.png" -vf alphaextract -f hash - >"$root/expected-alpha"
+    ffmpeg -v error -i "$work/$pixels/image.png" -vf alphaextract -f hash - | cmp "$root/expected-alpha" -
+done
 [[ ! -e $work/out/render-cache ]]
 run plan /inputs/demo | jq -e '.frames==90 and .reused==0'
 run preview /inputs/demo --frames 29 30 59 60 -o review | jq -e '.images|length==4'
@@ -93,6 +106,6 @@ printf '%s\n' '[[0,1.010,"Exact tail."]]' >"$in/tail/cues.json"
 reject cue_audio_range preview /inputs/tail --draft --cues /inputs/overrun.json --frames 30 -o failure
 reject cue_audio_range render /inputs/tail --draft --cues /inputs/overrun.json -o failure
 run render /inputs/tail -o exact | jq -e '.frames==31 and .captions==1'
-jq -s '{initial: .[0].encode_frames, revised: .[1].encode_ranges, recovered: .[2].encode_ranges, warm: .[3].encode_frames, rejected: [.[4:][].code], concurrentIdentical: true, instructionsPreserved: true}' "$work"/{first,second,repaired,warm}/manifest.json "$root"/{brand_hash_mismatch,stale_preview,output_exists,duplicate_option,voice_mismatch,cue_audio_range}.json >"$root/result.json"
+jq -s '{initial: .[0].encode_frames, revised: .[1].encode_ranges, recovered: .[2].encode_ranges, warm: .[3].encode_frames, rejected: [.[4:][].code], concurrentIdentical: true, instructionsPreserved: true}' "$work"/{first,second,repaired,warm}/manifest.json "$root"/{brand_hash_mismatch,frame_required,unexpected_frame,stale_preview,output_exists,duplicate_option,voice_mismatch,cue_audio_range}.json >"$root/result.json"
 cat "$root/result.json"
 echo "$root"
