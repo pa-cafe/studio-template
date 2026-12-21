@@ -11,6 +11,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 from .encode import output_spec, read_output, verify_output
 from .footage import file_id, inspect
 from .voice import reference
+from .segments import join, package
 
 
 def initialize(args):
@@ -42,7 +43,7 @@ def pack(target):
     LICENSE RESIDENT.md requirements.txt package.json package-lock.json
     skills/packaging-studio/SKILL.md contract.js demo.js render.js worker.js server.js web/index.html
     brands/cover.html brands/__init__.py brands/components.py brands/presenter.py brands/ending.py
-    tools/__init__.py tools/resident.py tools/narration.py tools/footage.py tools/check.py tools/voice.py
+    tools/__init__.py tools/resident.py tools/narration.py tools/footage.py tools/check.py tools/voice.py tools/segments.py
     tools/encode.py tools/preview.py tools/preview.html tools/qwen.py tools/local_model.py
     tools/handoff.py tools/live2d.mjs tools/series.js tools/youtube.js
     """.split()
@@ -112,10 +113,14 @@ if __name__ == '__main__':
     init.add_argument('-o', '--output', type=Path, default=Path('output.json'))
     sub.add_parser('pack').add_argument('target', type=Path)
     sub.add_parser('inspect').add_argument('clips', nargs='*', type=Path)
+    restore = sub.add_parser('join', help='Verify and reassemble a local delivery')
+    restore.add_argument('directory', type=Path)
+    restore.add_argument('-o', '--output', type=Path, required=True)
     check = sub.add_parser('review')
     check.add_argument('video', type=Path)
     check.add_argument('cover', type=Path)
     check.add_argument('title')
+    check.add_argument('--delivery', type=Path, help='Make a local, size-checked set of review clips')
     check.add_argument('--alignment', type=Path)
     check.add_argument('--require-voice', action='store_true', help='Require a pinned, cue-checked original voice track')
     check.add_argument('--input', type=Path, action='append', default=[])
@@ -128,6 +133,8 @@ if __name__ == '__main__':
             sys.exit(0)
         if args.action == 'init':
             result = initialize(args)
+        elif args.action == 'join':
+            result = join(args.directory, args.output)
         elif args.action == 'inspect':
             result = inventory(args.clips)
         else:
@@ -135,6 +142,8 @@ if __name__ == '__main__':
             spec = read_output(path) if args.spec or path.exists() else None
             result = review(args.video, args.cover, args.title, args.alignment, args.input, spec=spec, master=args.master,
                             require_voice=args.require_voice)
+            if args.delivery:
+                result = package(args.video, args.cover, result, args.delivery)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.error(str(error))
     print(json.dumps(result, ensure_ascii=False, indent=2))
