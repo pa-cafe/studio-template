@@ -1,6 +1,8 @@
 # 在乾淨的 Linux 環境準備工具鏈
 
-以下版本來自本次實際使用的環境。需支援 x86-64-v3、bubblewrap 使用者命名空間、合併 /usr 的 Linux 與 GNU 工具。建置快取單獨放在專用目錄。下載的是社群編譯器，僅供隔離實驗。在 pacafe-media 根目錄執行。
+以下版本來自本次實際使用的環境。需支援 x86-64-v3、bubblewrap 使用者命名空間、合併 /usr 的 Linux 與 GNU 工具。建置快取單獨放在專用目錄。下載的是社群編譯器，僅供隔離實驗。
+
+從 studio-template 根目錄先執行 `cd media`。若使用原始碼發行包，請進入解壓後的 `pa-media/`。以下命令都在含有 `rattle/build.sh` 的目錄執行。
 
 ```bash
 set -euo pipefail

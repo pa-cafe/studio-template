@@ -47,7 +47,9 @@ run render /inputs/demo --expect-id "$pin" -o first | jq -e '.encode_frames==90 
 edited=(/inputs/demo --cues /inputs/edited.json --base /inputs/demo/cues.json)
 run plan "${edited[@]}" | jq -e '.reused==2 and .changed_ranges==[[30,60]] and .reuse_audio'
 reject stale_preview render "${edited[@]}" --expect-id "$pin" -o failure
-run render "${edited[@]}" -o second | jq -e '.reused==2 and .encode_frames==30 and .reuse_audio'
+run preview "${edited[@]}" --frames 30 59 -o revised | jq -e '.images|length==2'
+revised=$(jq -er .id "$work/revised/preview.json")
+run render "${edited[@]}" --expect-id "$revised" -o second | jq -e '.reused==2 and .encode_frames==30 and .reuse_audio'
 run text second -o words
 grep -F 'The second line changed.' "$work/words/text.txt"
 run image second --frame 40 -o still
@@ -81,6 +83,16 @@ cmp "$root/saved" "$work/AGENTS.md"
 run cache | jq -e '.entries==5'
 run render /inputs/demo -o warm | jq -e '.reused==3 and .encode_frames==0 and .reuse_audio'
 cmp "$work/warm/revision.mp4" "$work/first/revision.mp4"
-jq -s '{initial: .[0].encode_frames, revised: .[1].encode_ranges, recovered: .[2].encode_ranges, warm: .[3].encode_frames, rejected: [.[4:][].code], concurrentIdentical: true, instructionsPreserved: true}' "$work"/{first,second,repaired,warm}/manifest.json "$root"/{brand_hash_mismatch,stale_preview,output_exists,duplicate_option,voice_mismatch}.json >"$root/result.json"
+mkdir "$in/tail"
+cp "$in/demo"/{font.*,source.png} "$in/tail/"
+ffmpeg -v error -i "$in/demo/voice.wav" -af atrim=end_sample=48480 -c:a pcm_s16le "$in/tail/voice.wav"
+printf '%s\n' '[[0,1.030,"Too long."]]' >"$in/tail/cues.json"
+reject cue_audio_range plan /inputs/tail
+mv "$in/tail/cues.json" "$in/overrun.json"
+printf '%s\n' '[[0,1.010,"Exact tail."]]' >"$in/tail/cues.json"
+reject cue_audio_range preview /inputs/tail --draft --cues /inputs/overrun.json --frames 30 -o failure
+reject cue_audio_range render /inputs/tail --draft --cues /inputs/overrun.json -o failure
+run render /inputs/tail -o exact | jq -e '.frames==31 and .captions==1'
+jq -s '{initial: .[0].encode_frames, revised: .[1].encode_ranges, recovered: .[2].encode_ranges, warm: .[3].encode_frames, rejected: [.[4:][].code], concurrentIdentical: true, instructionsPreserved: true}' "$work"/{first,second,repaired,warm}/manifest.json "$root"/{brand_hash_mismatch,stale_preview,output_exists,duplicate_option,voice_mismatch,cue_audio_range}.json >"$root/result.json"
 cat "$root/result.json"
 echo "$root"

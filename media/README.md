@@ -11,17 +11,18 @@
 bash examples/local/demo.sh /path/to/font.ttf demo
 ./pa-media plan demo
 ./pa-media preview demo --frames 29 30 59 60 -o review
-./pa-media render demo --expect-id "$(jq -r .id review/preview.json)" -o first
+./pa-media render demo --expect-id "$(jq -er .id review/preview.json)" -o first
 jq '.[1][2]="The second line changed."' demo/cues.json > edited.json
 ./pa-media plan demo --cues edited.json --base demo/cues.json
-./pa-media render demo --cues edited.json --base demo/cues.json -o second
+./pa-media preview demo --cues edited.json --frames 30 59 -o revised
+./pa-media render demo --cues edited.json --base demo/cues.json --expect-id "$(jq -er .id revised/preview.json)" -o second
 ./pa-media text second -o words
 ./pa-media image second --frame 40 -o still
 ./pa-media audio second --start-ms 1000 --end-ms 2000 -o listen
 ./pa-media cache
 ```
 
-這個範例用合成聲音檢查接線。第一次編三段，修改後命中兩段與整條音軌。建議把工具安裝在唯讀目錄，在各自的工作目錄以絕對路徑呼叫。輸入若移動或改版，重新取得預覽的 id。
+這個範例用合成聲音檢查接線。第一次編三段，修改後命中兩段與整條音軌。建議把工具安裝在唯讀目錄，在各自的工作目錄以絕對路徑呼叫。每次改稿都重新取得預覽 id。`--expect-id` 只比對製作版本，送審時仍要提供可播放的同版音畫，核准由工作室或使用者決定。
 
 ## 圖文音能分開做
 
@@ -40,7 +41,7 @@ jq '.[1][2]="The second line changed."' demo/cues.json > edited.json
 - source.png 或 source.mp4 擇一。直式 1080 × 1920 或橫式 1920 × 1080。建議使用沒有燒入舊字幕的底圖或底片。MP4 從零起算，固定 30 fps，影格數須等於錄音長度乘以 30 後向上取整。
 - font.ttf、font.otf 或 font.ttc 擇一。使用含所需字形的字型，逐格預覽確認排版。
 - voice.wav 為 PCM 口播參照。可放等長的 mix.wav 作為實際輸出音軌，省略時使用 voice.wav。
-- cues.json 為原始字幕，例如 `[[0,1.2,"第一句"],[1.2,2.5,"第二句"]]`。單軌、單行、時間用秒，精確到毫秒。影格從零開始，半格往後取。各範圍含起點、不含終點。空白、重疊、超界或取整後消失的字幕會被拒絕。
+- cues.json 為原始字幕，例如 `[[0,1.2,"第一句"],[1.2,2.5,"第二句"]]`。單軌、單行、時間用秒，精確到毫秒。影格從零開始，半格往後取。各範圍含起點、不含終點。空白、重疊、超界或取整後消失的字幕會被拒絕。最後一句可到 voice.wav 結尾，超過原音長度會在讀稿時回報 `cue_audio_range` 或 `past_end`。
 
 `plan` 檢查時間、輸入與快取，回傳 id 和需重編的片段，不試排所有字形。`preview --frames 3 15` 產生壓縮前的 PNG 與 preview.json。`render --expect-id ID` 可以核對預覽版本，輸出 revision.mp4、captions.srt、cues.json、manifest.json 與 checks.json，不另附原始口播。預設鎖定原稿的句數與時間。要調整時間可加 `--draft`，仍須通過區間和音訊檢查。同一個版本在三個命令都要傳入相同的 `--cues`、品牌及草稿選項。
 

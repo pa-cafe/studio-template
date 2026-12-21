@@ -5,6 +5,7 @@ use crate::brand::{self, Brand};
 use crate::cache::Piece;
 use crate::image;
 use crate::text::{self, Cue};
+use media::audio::sample;
 use media::{timeline, captions};
 
 pub const FPS: u8 = 30;
@@ -279,6 +280,9 @@ pub fn load(work: &str, args: &[String]) -> Answer<Movie> {
     let script_hash = watch(work, script.as_str(), &mut watched)?;
     let cues = text::track(work, script.as_str())?;
     validate(cues.as_slice(), count)?;
+    if sample(cues.last().ok_or("empty_text")?.end) > samples {
+        return Err("cue_audio_range");
+    }
     let locked = crate::base::index(args, "--draft") == args.len();
     if locked {
         lock(master.as_slice(), cues.as_slice())?;
