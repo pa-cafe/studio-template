@@ -33,6 +33,12 @@ class Review(unittest.TestCase):
             export(film, target)
             existing = target.read_bytes()
             self.assertIn(b"ftyp", existing[:32])
+            for field in ["W", "H", "fps"]:
+                with self.subTest(changed=field), patch.object(film, field, getattr(film, field) * 2):
+                    self.assertNotEqual(receipt.read_text(), fingerprint(film))
+                    with self.assertRaises(ValueError):
+                        export(film, target)
+                    self.assertEqual(target.read_bytes(), existing)
             for p in [visual, audio]:
                 p.write_bytes(b"2")
                 with self.assertRaises(ValueError):

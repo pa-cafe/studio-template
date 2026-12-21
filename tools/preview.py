@@ -21,7 +21,7 @@ def paths(film):
 
 
 def fingerprint(film):
-    h = hashlib.sha256()
+    h = hashlib.sha256(f"{film.W}x{film.H}@{film.fps}\0".encode())
     for p in paths(film):
         with p.open("rb") as f:
             digest = hashlib.file_digest(f, "sha256").digest()
@@ -68,7 +68,7 @@ def serve(film, port, audio_path):
     @lru_cache(96)
     def jpeg(k):
         im = frame(k)
-        im.thumbnail((960, 540))
+        im.thumbnail((540, 960) if im.height > im.width else (960, 540))
         with io.BytesIO() as buf:
             im.save(buf, "JPEG", quality=86)
             return buf.getvalue()
@@ -98,7 +98,8 @@ def serve(film, port, audio_path):
             if path == "/":
                 return self.send(html.read_bytes(), "text/html; charset=utf-8")
             if path == "/meta":
-                data = dict(revision=revision, fps=film.fps, frames=length, cues=cues, token=token,
+                data = dict(revision=revision, width=film.W, height=film.H, fps=film.fps,
+                            frames=length, cues=cues, token=token,
                             approved=accepted(film, revision))
                 return self.send(json.dumps(data).encode(), "application/json")
             if path == f"/{revision}/audio":

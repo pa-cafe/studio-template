@@ -2,10 +2,10 @@
 <html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>pacafe-media · 音畫預覽</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#151a18;color:#f6f1e6;font:16px system-ui}header,main{max-width:1440px;margin:auto;padding:18px 3vw}header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #414a43}h1{font-size:20px;margin:0}main{display:grid;grid-template-columns:minmax(0,3fr) minmax(240px,1fr);gap:22px}canvas{width:100%;background:#0b0e0c;aspect-ratio:16/9}button,input{font:inherit;cursor:pointer}button{background:#38423c;color:inherit;border:0;padding:9px 14px;border-radius:6px}button:hover,button:focus-visible{background:#4d5c52}input{width:100%;accent-color:#e6c46e}.controls{display:flex;gap:10px;align-items:center;margin:12px 0}.controls output{margin-left:auto;font-variant-numeric:tabular-nums}#approve{background:#eacb82;color:#231e13}#status{color:#eacb82}aside{max-height:75vh;overflow:auto}aside button{display:block;width:100%;text-align:left;margin-bottom:3px;background:#232a26;line-height:1.45}time{color:#eacb82;padding-right:9px;font-size:13px}aside button.active{background:#404d43}@media(max-width:760px){main{grid-template-columns:1fr}aside{max-height:30vh}}
+*{box-sizing:border-box}body{margin:0;background:#151a18;color:#f6f1e6;font:16px system-ui}header,main{max-width:1440px;margin:auto;padding:18px 3vw}header{display:flex;align-items:center;flex-wrap:wrap;gap:6px;justify-content:space-between;border-bottom:1px solid #414a43}h1{font-size:20px;margin:0}main{display:grid;grid-template-columns:minmax(0,3fr) minmax(240px,1fr);gap:22px}canvas{display:block;max-width:100%;max-height:70vh;margin:auto;background:#0b0e0c}button,input{font:inherit;cursor:pointer}button{background:#38423c;color:inherit;border:0;padding:9px 14px;border-radius:6px}button:hover,button:focus-visible{background:#4d5c52}input{width:100%;accent-color:#e6c46e}.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:12px 0}.controls output{margin-left:auto;font-variant-numeric:tabular-nums}#approve{background:#eacb82;color:#231e13}#status{color:#eacb82}aside{max-height:75vh;overflow:auto}aside button{display:block;width:100%;text-align:left;margin-bottom:3px;background:#232a26;line-height:1.45}time{color:#eacb82;padding-right:9px;font-size:13px}aside button.active{background:#404d43}@media(max-width:760px){main{grid-template-columns:1fr}aside{max-height:30vh}}
 </style>
 <header><h1>pacafe-media 音畫預覽</h1><span id="status" role="status">載入中</span></header>
-<main><section><canvas width="960" height="540"></canvas><input id="seek" aria-label="影片時間" type="range" min="0" value="0" step="1"><div class="controls"><button id="play">播放</button><button id="prev" aria-label="上一格">−1 格</button><button id="next" aria-label="下一格">+1 格</button><output></output></div><button id="approve" disabled>確認這版音畫</button></section><aside aria-label="口播字幕"></aside></main>
+<main><section><canvas></canvas><input id="seek" aria-label="影片時間" type="range" min="0" value="0" step="1"><div class="controls"><button id="play">播放</button><button id="prev" aria-label="上一格">−1 格</button><button id="next" aria-label="下一格">+1 格</button><output></output></div><button id="approve" disabled>確認這版音畫</button></section><aside aria-label="口播字幕"></aside></main>
 <script type="module">
 const $=s=>document.querySelector(s), audio=new Audio(), canvas=$('canvas'), seek=$('#seek'), approve=$('#approve'), status=$('#status'), cues=$('aside');
 let meta, busy=false, painted=-1, active, generation=0, switching=false, pausedFrame=null;
@@ -19,14 +19,17 @@ async function tick(){
  if(i!==active){cues.children[active]?.classList.remove('active');cues.children[i]?.classList.add('active');active=i}
  if(busy||painted===k)return;
  busy=true;const g=generation;
- try{const r=await fetch('/'+meta.revision+'/frame/'+k);if(!r.ok)throw Error();const im=await createImageBitmap(await r.blob());if(g===generation){canvas.getContext('2d').drawImage(im,0,0,canvas.width,canvas.height);painted=k}im.close()}catch{status.textContent='重新連接預覽…'}finally{busy=false}
+ try{const r=await fetch('/'+meta.revision+'/frame/'+k);if(!r.ok)throw Error();const im=await createImageBitmap(await r.blob());if(g===generation){
+   if(canvas.width!==im.width||canvas.height!==im.height){canvas.width=im.width;canvas.height=im.height}
+   canvas.getContext('2d').drawImage(im,0,0);painted=k
+ }im.close()}catch{status.textContent='重新連接預覽…'}finally{busy=false}
 }
 async function load(){
  if(switching)return;switching=true;
  try{const m=await(await fetch('/meta')).json();if(meta?.token!==m.token){
  const pos=audio.currentTime;audio.pause();generation++;painted=-1;meta=m;pausedFrame=null;audio.src='/'+m.revision+'/audio';audio.currentTime=pos;seek.max=m.frames-1;
  cues.replaceChildren(...m.cues.map(([s,e,line])=>{const b=document.createElement('button'),t=document.createElement('time');t.textContent=stamp(s);b.append(t,line);b.onclick=()=>select(Math.ceil(s*m.fps));return b}));active=undefined;
- }status.textContent=(m.approved?'已確認':'審閱中')+' · '+m.revision.slice(0,10);approve.disabled=m.approved;
+ }status.textContent=(m.approved?'已確認':'審閱中')+' · '+m.revision.slice(0,10)+' · '+m.width+' × '+m.height+' · '+m.fps+' fps';approve.disabled=m.approved;
  }catch{status.textContent='正在載入版本…';approve.disabled=true}finally{switching=false}
 }
 seek.oninput=()=>select(Number(seek.value));$('#prev').onclick=()=>{audio.pause();select(+seek.value-1)};$('#next').onclick=()=>{audio.pause();select(+seek.value+1)};
