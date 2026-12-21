@@ -14,7 +14,7 @@ pub fn probe(work: &str, source: &str) -> Answer<String> {
             "-select_streams",
             "V:0",
             "-show_entries",
-            "stream=width,height,pix_fmt,codec_name,avg_frame_rate,r_frame_rate,nb_frames,start_pts,time_base:stream_side_data=rotation",
+            "stream=width,height,pix_fmt,codec_name,avg_frame_rate,r_frame_rate,nb_frames,start_pts,time_base:stream_side_data=rotation:format=format_name",
             "-of",
             "default=nw=1",
             source,
@@ -63,7 +63,9 @@ pub fn export(work: &str, args: &[String], source: &str, target: &str) -> Answer
     let (w, h) = dimensions(info.as_str())?;
     let codec = field(info.as_str(), "codec_name");
     let raw = option(args, "--frame");
-    let pic = codec == "png" || codec == "mjpeg" || codec == "webp";
+    let container = field(info.as_str(), "format_name");
+    let pic = (container == "image2" || container == "image2pipe" || container.ends_with("_pipe"))
+        && (codec == "png" || codec == "mjpeg" || codec == "webp");
     let mut filter = String::new();
     let origin = if raw.is_empty() {
         if !pic {
@@ -119,11 +121,10 @@ pub fn export(work: &str, args: &[String], source: &str, target: &str) -> Answer
             source,
         ],
     );
-    let format = field(info.as_str(), "pix_fmt");
-    let pixels = if format.starts_with("rgba") || format.starts_with("yuva") || format == "pal8" {
-        "rgba"
+    let pixels = if layers.is_empty() && codec == "png" {
+        field(info.as_str(), "pix_fmt")
     } else {
-        "rgb24"
+        "rgba"
     };
     art::overlays(&mut cmd, layers.as_slice(), filter.as_str(), pixels);
     add(

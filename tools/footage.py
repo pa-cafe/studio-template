@@ -6,8 +6,6 @@ import subprocess
 from fractions import Fraction
 from pathlib import Path
 
-from .check import file_id
-
 
 def inspect(path):
     result = subprocess.check_output([
@@ -21,13 +19,15 @@ def inspect(path):
     if video is None:
         raise ValueError("Expected a video stream")
     rate = video.get("avg_frame_rate", "0/0")
+    with path.open("rb") as f:
+        digest = hashlib.file_digest(f, "sha256").hexdigest()
     clip = {
-        "sha256": file_id(path),
+        "sha256": digest,
         "width": video["width"],
         "height": video["height"],
         "fps": float(Fraction(rate)) if rate != "0/0" else None,
         "frames": int(video["nb_frames"]) if "nb_frames" in video else None,
-        "durationSec": float(video.get("duration") or probe["format"]["duration"]),
+        "durationSec": float(video.get("duration") or probe["format"].get("duration", 0)),
         "audio": any(s["codec_type"] == "audio" for s in streams),
     }
     sibling = path.with_suffix(path.suffix + ".json")
