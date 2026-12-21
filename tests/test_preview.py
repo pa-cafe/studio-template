@@ -33,6 +33,15 @@ class Review(unittest.TestCase):
             export(film, target)
             existing = target.read_bytes()
             self.assertIn(b"ftyp", existing[:32])
+            spec = root / "output.json"
+            spec.write_text('{"aspect":"16:9","resolution":"1080p","fps":30}')
+            self.assertNotEqual(receipt.read_text(), fingerprint(film))
+            receipt.write_text(fingerprint(film))
+            with self.assertRaisesRegex(ValueError, "output"):
+                export(film, target)
+            self.assertEqual(target.read_bytes(), existing)
+            spec.unlink()
+            receipt.write_text(fingerprint(film))
             for field in ["W", "H", "fps"]:
                 with self.subTest(changed=field), patch.object(film, field, getattr(film, field) * 2):
                     self.assertNotEqual(receipt.read_text(), fingerprint(film))
@@ -46,7 +55,7 @@ class Review(unittest.TestCase):
                 self.assertEqual(target.read_bytes(), existing)
                 p.write_bytes(b"1")
 
-            def change(staged, *args):
+            def change(staged, *args, **kwargs):
                 staged.write_bytes(b"changed")
                 audio.write_bytes(b"3")
 

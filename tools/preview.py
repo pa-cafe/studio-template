@@ -13,11 +13,22 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from tools.encode import encode
+from tools.encode import encode, output_spec, read_output
 
 
 def paths(film):
-    return sorted(set(p for p in film.inputs() if p.is_file()))
+    return sorted({p for p in [*film.inputs(), film.root / "output.json"] if p.is_file()})
+
+
+def target_spec(film):
+    path = film.root / "output.json"
+    if not path.exists():
+        return None
+    spec = read_output(path)
+    (w, h), _ = output_spec(spec)
+    if film.W * h != film.H * w:
+        raise ValueError("Composition aspect must match output.json")
+    return spec
 
 
 def fingerprint(film):
@@ -46,11 +57,14 @@ def require(film, revision):
 def export(film, path):
     revision = fingerprint(film)
     require(film, revision)
+    spec = target_spec(film)
+    if spec and output_spec(spec) != ((film.W, film.H), film.fps):
+        raise ValueError("Compose at the dimensions and fps in output.json before exporting")
     with tempfile.TemporaryDirectory(dir=path.parent) as folder:
         audio_path = Path(folder) / "mix.wav"
         length, frame, _ = film.composition(audio_path)
         staged = Path(folder) / path.name
-        encode(staged, map(frame, range(length)), (film.W, film.H), film.fps, audio_path)
+        encode(staged, map(frame, range(length)), (film.W, film.H), film.fps, audio_path, profile=spec)
         require(film, revision)
         audio_path.replace(path.parent / "mix.wav")
         staged.replace(path)
@@ -59,6 +73,12 @@ def export(film, path):
 def serve(film, port, audio_path):
     observed = state(film)
     revision = fingerprint(film)
+    spec = target_spec(film)
+    target = None
+    if spec:
+        (w, h), fps = output_spec(spec)
+        if (w, h, fps) != (film.W, film.H, film.fps):
+            target = f"{w} × {h} · {fps} fps"
     length, frame, cues = film.composition(audio_path)
     changed = threading.Event()
     lock = threading.Lock()
@@ -98,7 +118,7 @@ def serve(film, port, audio_path):
             if path == "/":
                 return self.send(html.read_bytes(), "text/html; charset=utf-8")
             if path == "/meta":
-                data = dict(revision=revision, width=film.W, height=film.H, fps=film.fps,
+                data = dict(revision=revision, target=target, width=film.W, height=film.H, fps=film.fps,
                             frames=length, cues=cues, token=token,
                             approved=accepted(film, revision))
                 return self.send(json.dumps(data).encode(), "application/json")

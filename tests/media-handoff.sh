@@ -52,6 +52,13 @@ for pixels in ya8 ya16be; do
     ffmpeg -v error -i "$in/$pixels.png" -vf alphaextract -f hash - >"$root/expected-alpha"
     ffmpeg -v error -i "$work/$pixels/image.png" -vf alphaextract -f hash - | cmp "$root/expected-alpha" -
 done
+printf '%s\n' '{"resolution":"4k","fps":30,"aspect":"16:9"}' >"$in/demo/output.json"
+reject output_mismatch plan /inputs/demo
+printf '%s\n' '{"resolution":"1080p","fps":60,"aspect":"16:9"}' >"$in/demo/output.json"
+reject output_mismatch preview /inputs/demo --frames 0 -o failure
+printf '%s\n' '{"resolution":"1080p","fps":30,"aspect":"9:16"}' >"$in/demo/output.json"
+reject output_mismatch render /inputs/demo -o failure
+printf '%s\n' '{"resolution":"1080p","fps":30,"aspect":"16:9"}' >"$in/demo/output.json"
 [[ ! -e $work/out/render-cache ]]
 run plan /inputs/demo | jq -e '.frames==90 and .reused==0'
 run preview /inputs/demo --frames 29 30 59 60 -o review | jq -e '.images|length==4'
@@ -106,6 +113,6 @@ printf '%s\n' '[[0,1.010,"Exact tail."]]' >"$in/tail/cues.json"
 reject cue_audio_range preview /inputs/tail --draft --cues /inputs/overrun.json --frames 30 -o failure
 reject cue_audio_range render /inputs/tail --draft --cues /inputs/overrun.json -o failure
 run render /inputs/tail -o exact | jq -e '.frames==31 and .captions==1'
-jq -s '{initial: .[0].encode_frames, revised: .[1].encode_ranges, recovered: .[2].encode_ranges, warm: .[3].encode_frames, rejected: [.[4:][].code], concurrentIdentical: true, instructionsPreserved: true}' "$work"/{first,second,repaired,warm}/manifest.json "$root"/{brand_hash_mismatch,frame_required,unexpected_frame,stale_preview,output_exists,duplicate_option,voice_mismatch,cue_audio_range}.json >"$root/result.json"
+jq -s '{initial: .[0].encode_frames, revised: .[1].encode_ranges, recovered: .[2].encode_ranges, warm: .[3].encode_frames, rejected: [.[4:][].code], concurrentIdentical: true, instructionsPreserved: true}' "$work"/{first,second,repaired,warm}/manifest.json "$root"/{brand_hash_mismatch,output_mismatch,frame_required,unexpected_frame,stale_preview,output_exists,duplicate_option,voice_mismatch,cue_audio_range}.json >"$root/result.json"
 cat "$root/result.json"
 echo "$root"

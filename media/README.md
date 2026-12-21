@@ -38,6 +38,7 @@ jq '.[1][2]="The second line changed."' demo/cues.json > edited.json
 
 一個資料夾放以下檔案，不需指定集數。請使用信任的本機素材和獨立的工作目錄。
 
+- 小屋的成片設定可另存為輸入目錄的 output.json，例如 `{"aspect":"16:9","resolution":"1080p","fps":30}`。plan、preview、render 都會核對比例和規格。需要 4K 或 60 fps 時，請使用支援該規格的工具。
 - source.png 或 source.mp4 擇一。直式 1080 × 1920 或橫式 1920 × 1080。建議使用沒有燒入舊字幕的底圖或底片。MP4 從零起算，固定 30 fps，影格數須等於錄音長度乘以 30 後向上取整。
 - font.ttf、font.otf 或 font.ttc 擇一。使用含所需字形的字型，逐格預覽確認排版。
 - voice.wav 為 PCM 口播參照。可放等長的 mix.wav 作為實際輸出音軌，省略時使用 voice.wav。
