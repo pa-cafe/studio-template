@@ -65,6 +65,16 @@ class Voice(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "edited cues"):
             review(movie, self.cover, "test", self.root)
 
+    def test_unavailable_track_and_self_reference_cannot_be_verified(self):
+        self.voice.unlink()
+        self.assertEqual(review(self.video, self.cover, "test")["voice"]["status"], "referenced")
+        self.voice.write_bytes(self.video.read_bytes())
+        with self.assertRaisesRegex(ValueError, "own narration"):
+            review(self.video, self.cover, "test")
+        with self.assertRaisesRegex(ValueError, "source recording"):
+            assemble([Take(0, self.voice, self.lines)], 1, self.root)
+        self.assertEqual(file_id(self.video), file_id(self.voice))
+
     def test_unpinned_reference_and_missing_voice_are_distinct(self):
         (self.root / "narration.json").unlink()
         a = review(self.video, self.cover, "test")

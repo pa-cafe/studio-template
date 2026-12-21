@@ -77,6 +77,8 @@ def assemble(takes, duration, output):
     end = 0
     for take in takes:
         path = take.source
+        if path.resolve() == (output / "voice.wav").resolve():
+            raise ValueError("Keep the source recording outside the assembly target")
         offset = round(take.at * RATE)
         digest = file_id(path)
         src = samples(path)

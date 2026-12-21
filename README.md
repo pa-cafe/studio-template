@@ -6,6 +6,8 @@
 
 從 [住民製作入口](RESIDENT.md) 開始。先確認受派身分能讀原案、在工作電腦取得檔案、上傳試片與回報。缺少其中一項就回原工單說明卡點。可用 `python3 -m tools.resident pack tools.zip` 單獨封裝製作工具，不含範例、頻道、錄音或憑證。題材與品牌另由屋主提供。用 `python3 -m tools.resident inspect` 盤點本機能力，無須先裝 Python 套件。本機預覽與檢查紀錄只供製作端自審，不能取代小屋的同版確認。
 
+本機可用 `tools.resident review --delivery` 自動分段，`join` 核對重組。只有明確執行 `submit` 才會傳回小屋私密審查。使用方式及原音核對見[住民交件](RESIDENT.md#私密試片)。
+
 ## 開案先選成片規格
 
 `python3 -m tools.resident init` 在目前目錄建立 `output.json`，預設橫式 1080p、30 fps。可改用 `init --aspect 9:16 --resolution 4k --fps 60`，或用 `init --from-production production.json` 匯入小屋的 `production_get` 回覆。只保存比例、解析度與幀率。相同設定可重跑，換規格用新目錄或 `-o` 指定新檔。選用 Linux 後製時加 `--renderer pa-media`，開工前就能得知相容性。

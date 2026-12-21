@@ -81,15 +81,25 @@ def plan(boundaries, limit):
     return cuts
 
 
-def split(movie, folder, limit):
+def split(movie, folder, limit, reviewed_parts):
     tracks, boundaries, audio_tick = probe(movie)
-    single = movie.stat().st_size <= limit
-    cuts = [0, len(boundaries) - 1] if single else plan(boundaries, limit)
+    fits = movie.stat().st_size <= limit
+    cuts = [0, len(boundaries) - 1] if fits else plan(boundaries, limit)
+    if reviewed_parts and not 1 <= reviewed_parts <= MAX_PARTS:
+        raise ValueError("Invalid approved part count")
+    while len(cuts) - 1 < reviewed_parts:
+        left, right = max(zip(cuts, cuts[1:]), key=lambda pair: pair[1] - pair[0])
+        if right - left < 2:
+            raise ValueError("Add keyframes to keep the approved number of parts")
+        cuts.insert(cuts.index(right), (left + right) // 2)
+    single = fits and len(cuts) == 2
 
     def keep(first, end):
         return f"noise=amount=0:drop='lt(n,{first})+gte(n,{end})'"
 
     while True:
+        if reviewed_parts and len(cuts) - 1 != reviewed_parts:
+            raise ValueError("The approved part count would overflow. Make a smaller review copy.")
         if len(cuts) - 1 > MAX_PARTS:
             raise ValueError("More than 120 parts. Prepare a smaller preview.")
         parts = []
@@ -167,7 +177,7 @@ def package(movie, cover, review, target, *, limit=LIMIT):
         shutil.copyfile(cover, folder / artwork)
         if (folder / artwork).stat().st_size > limit:
             raise ValueError("Thumbnail exceeds the upload limit")
-        tracks, parts = split(movie, folder, limit)
+        tracks, parts = split(movie, folder, limit, review.get("reviewedParts", 0))
         if file_id(movie) != review["video"]["sha256"] or file_id(folder / artwork) != review["cover"]:
             raise ValueError("Film or thumbnail changed since review")
         if len(parts) > 1:

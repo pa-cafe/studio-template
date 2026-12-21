@@ -1,7 +1,7 @@
 import argparse
-import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -10,16 +10,16 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 from .encode import output_spec, read_output, verify_output
 from .footage import file_id, inspect
+from .room import Room, assignment, read_production, submit
+from .segments import digest, join, package
 from .voice import reference
-from .segments import join, package
 
 
 def initialize(args):
     if args.from_production:
         if args.aspect or args.resolution or args.fps:
             raise ValueError("Use the assigned output or set local options, not both")
-        data = json.loads(args.from_production.read_text(encoding='utf-8'))
-        film = data.get('production', data) if isinstance(data, dict) else None
+        film = read_production(args.from_production)
         if not isinstance(film, dict) or not isinstance(film.get('output'), dict):
             raise ValueError("Missing production.output. Check the assignment before starting.")
         spec = film['output']
@@ -43,7 +43,7 @@ def pack(target):
     LICENSE RESIDENT.md requirements.txt package.json package-lock.json
     skills/packaging-studio/SKILL.md contract.js demo.js render.js worker.js server.js web/index.html
     brands/cover.html brands/__init__.py brands/components.py brands/presenter.py brands/ending.py
-    tools/__init__.py tools/resident.py tools/narration.py tools/footage.py tools/check.py tools/voice.py tools/segments.py
+    tools/__init__.py tools/resident.py tools/narration.py tools/footage.py tools/check.py tools/voice.py tools/segments.py tools/room.py
     tools/encode.py tools/preview.py tools/preview.html tools/qwen.py tools/local_model.py
     tools/handoff.py tools/live2d.mjs tools/series.js tools/youtube.js
     """.split()
@@ -63,7 +63,12 @@ def inventory(clips):
             'footage': [dict(name=p.name, **inspect(p)) for p in clips]}
 
 
-def review(video, cover, title, alignment=None, inputs=(), *, spec=None, master=False, require_voice=False):
+def review(video, cover, title, alignment=None, inputs=(), *, spec=None, master=False, require_voice=False, production=None):
+    if production is not None:
+        assigned = production.get("output")
+        if assigned and spec and assigned != spec:
+            raise ValueError("Local specification differs from the assignment")
+        spec = assigned or spec
     if master and spec is None:
         raise ValueError("Run init or pass --spec before checking the master")
     if not title.strip() or not cover.is_file():
@@ -97,7 +102,12 @@ def review(video, cover, title, alignment=None, inputs=(), *, spec=None, master=
                 voice=voice, checkedCues=voice.get('checkedCues'))
     if spec is not None:
         data.update(output=spec, master=master)
-    data['hash'] = hashlib.sha256(json.dumps(data,sort_keys=True).encode()).hexdigest()
+    if production is not None:
+        data['assignment'] = assignment(production)
+        if any(r['reviewer'] == 'user' and r['phase'] == 'script' and r['verdict'] == 'approved'
+               for r in production.get('reviews', [])):
+            data['reviewedParts'] = len(production.get('storyboard', {}).get('beats', []))
+    data['hash'] = digest(data)
     return data
 
 
@@ -116,7 +126,12 @@ if __name__ == '__main__':
     restore = sub.add_parser('join', help='Verify and reassemble a local delivery')
     restore.add_argument('directory', type=Path)
     restore.add_argument('-o', '--output', type=Path, required=True)
+    send = sub.add_parser('submit', help='Send a checked delivery to the assigned room for private review')
+    send.add_argument('directory', type=Path)
+    send.add_argument('--from-production', type=Path, required=True)
+    send.add_argument('--review', type=Path, required=True, help='Agent review of this exact delivery')
     check = sub.add_parser('review')
+    check.add_argument('--from-production', type=Path, help='Bind delivery to the assigned desk, resident and project revision')
     check.add_argument('video', type=Path)
     check.add_argument('cover', type=Path)
     check.add_argument('title')
@@ -133,6 +148,9 @@ if __name__ == '__main__':
             sys.exit(0)
         if args.action == 'init':
             result = initialize(args)
+        elif args.action == 'submit':
+            room = Room(os.environ.get('PA_CAFE_PRODUCTION_LINK', ''))
+            result = submit(args.directory, read_production(args.from_production), json.loads(args.review.read_text()), room)
         elif args.action == 'join':
             result = join(args.directory, args.output)
         elif args.action == 'inspect':
@@ -141,9 +159,12 @@ if __name__ == '__main__':
             path = args.spec or Path('output.json')
             spec = read_output(path) if args.spec or path.exists() else None
             result = review(args.video, args.cover, args.title, args.alignment, args.input, spec=spec, master=args.master,
-                            require_voice=args.require_voice)
+                            require_voice=args.require_voice,
+                            production=read_production(args.from_production) if args.from_production else None)
             if args.delivery:
                 result = package(args.video, args.cover, result, args.delivery)
+    except (KeyError, TypeError, AttributeError, IndexError):
+        parser.error("Unexpected media, manifest or room response. Check the inputs and tools.")
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.error(str(error))
     print(json.dumps(result, ensure_ascii=False, indent=2))

@@ -11,13 +11,18 @@ def reference(video, clip, folder=None):
         edit = json.loads(native.read_text())
         if edit.get("sha256") != clip["sha256"] or edit.get("cues_sha256") != file_id(video.with_name("cues.json")):
             raise ValueError("Revision or edited cues do not match the render manifest")
-    if folder is None and video.with_name("narration.json").exists():
+    local = folder is None
+    if local and video.with_name("narration.json").exists():
         folder = video.parent
     record = {}
     result = {"status": "missing"}
     if folder is not None and (folder / "narration.json").exists():
         receipt = folder / "narration.json"
         record = json.loads(receipt.read_text())
+        if not record.get("takes") or not record.get("voice_sha256"):
+            raise ValueError("Incomplete assembly receipt")
+        if any(take["sha256"] == clip["sha256"] for take in record["takes"]):
+            raise ValueError("The reviewed movie cannot be its own narration reference")
         if record.get("cues_sha256") != file_id(folder / "cues.json"):
             raise ValueError("Original cues changed after assembly")
         result.update(narrationSha256=file_id(receipt), takes=len(record["takes"]))
@@ -26,12 +31,14 @@ def reference(video, clip, folder=None):
         if not re.fullmatch("[0-9a-f]{64}", pinned):
             raise ValueError("Invalid voice digest")
         result.update(status="referenced", sha256=pinned)
-    if folder is None:
+    if folder is None or (local and not (folder / "voice.wav").is_file()):
         return result
 
     from .check import audit_audio
     voice = folder / "voice.wav"
     original = file_id(voice)
+    if original == clip["sha256"]:
+        raise ValueError("The reviewed movie cannot be its own narration reference")
     if any(source.get("voice_sha256", original) != original for source in (edit, record)):
         raise ValueError("Original voice.wav does not match the recorded digest")
     captions = video.parent if edit else folder
