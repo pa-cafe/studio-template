@@ -1,16 +1,11 @@
-import hashlib
 import json
 import subprocess
 
 import cv2 as cv
 import numpy as np
 
+from .footage import file_id
 from .narration import samples, srt
-
-
-def file_id(file):
-    with file.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def alignment(ref, mix, start, end, rate, fps):
@@ -32,12 +27,12 @@ def alignment(ref, mix, start, end, rate, fps):
     return {"offsetMs": round(1000 * offset / rate, 3), "correlation": round(score, 4)}
 
 
-def audit_audio(folder, video, fps):
+def audit_audio(folder, video, fps, *, voice=None):
     cues = json.loads((folder / "cues.json").read_text())
     if not cues or (folder / "captions.srt").read_text() != srt(cues):
         raise ValueError("Empty or stale SRT")
     rate = 16000
-    ref = samples(folder / "voice.wav", rate)
+    ref = samples(voice or folder / "voice.wav", rate)
     mix = samples(video, rate)
     if abs(len(mix) - len(ref)) * fps > rate:
         raise ValueError("Audio length mismatch")

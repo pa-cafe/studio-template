@@ -9,7 +9,8 @@ import sys
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from .encode import output_spec, read_output, verify_output
-from .footage import inspect
+from .footage import file_id, inspect
+from .voice import reference
 
 
 def initialize(args):
@@ -41,7 +42,7 @@ def pack(target):
     LICENSE RESIDENT.md requirements.txt package.json package-lock.json
     skills/packaging-studio/SKILL.md contract.js demo.js render.js worker.js server.js web/index.html
     brands/cover.html brands/__init__.py brands/components.py brands/presenter.py brands/ending.py
-    tools/__init__.py tools/resident.py tools/narration.py tools/footage.py tools/check.py
+    tools/__init__.py tools/resident.py tools/narration.py tools/footage.py tools/check.py tools/voice.py
     tools/encode.py tools/preview.py tools/preview.html tools/qwen.py tools/local_model.py
     tools/handoff.py tools/live2d.mjs tools/series.js tools/youtube.js
     """.split()
@@ -61,7 +62,7 @@ def inventory(clips):
             'footage': [dict(name=p.name, **inspect(p)) for p in clips]}
 
 
-def review(video, cover, title, alignment=None, inputs=(), *, spec=None, master=False):
+def review(video, cover, title, alignment=None, inputs=(), *, spec=None, master=False, require_voice=False):
     if master and spec is None:
         raise ValueError("Run init or pass --spec before checking the master")
     if not title.strip() or not cover.is_file():
@@ -88,16 +89,11 @@ def review(video, cover, title, alignment=None, inputs=(), *, spec=None, master=
     if not audio.strip(b'\x00'):
         raise ValueError('Silent preview audio')
 
-    def digest(path):
-        with path.open('rb') as f:
-            return hashlib.file_digest(f,'sha256').hexdigest()
-    files = list(inputs)
-    counts = None
-    if alignment:
-        from .check import audit_audio
-        counts = len(audit_audio(alignment, video, clip['fps']))
-        files.extend(alignment / s for s in ('voice.wav','captions.srt','cues.json'))
-    data = dict(title=title, video=clip, cover=picture['sha256'], supporting=[digest(p) for p in files], checkedCues=counts)
+    voice = reference(video, clip, alignment)
+    if require_voice and voice['status'] != 'verified':
+        raise ValueError("Need the original voice.wav, render or assembly receipt and checked cues")
+    data = dict(title=title, video=clip, cover=picture['sha256'], supporting=[file_id(p) for p in inputs],
+                voice=voice, checkedCues=voice.get('checkedCues'))
     if spec is not None:
         data.update(output=spec, master=master)
     data['hash'] = hashlib.sha256(json.dumps(data,sort_keys=True).encode()).hexdigest()
@@ -121,6 +117,7 @@ if __name__ == '__main__':
     check.add_argument('cover', type=Path)
     check.add_argument('title')
     check.add_argument('--alignment', type=Path)
+    check.add_argument('--require-voice', action='store_true', help='Require a pinned, cue-checked original voice track')
     check.add_argument('--input', type=Path, action='append', default=[])
     check.add_argument('--spec', type=Path, help='Delivery settings, defaults to output.json when present')
     check.add_argument('--master', action='store_true', help='Require the exact final dimensions and frame rate')
@@ -136,7 +133,8 @@ if __name__ == '__main__':
         else:
             path = args.spec or Path('output.json')
             spec = read_output(path) if args.spec or path.exists() else None
-            result = review(args.video, args.cover, args.title, args.alignment, args.input, spec=spec, master=args.master)
-    except (OSError, ValueError) as error:
+            result = review(args.video, args.cover, args.title, args.alignment, args.input, spec=spec, master=args.master,
+                            require_voice=args.require_voice)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.error(str(error))
     print(json.dumps(result, ensure_ascii=False, indent=2))
