@@ -70,6 +70,9 @@ reject stale_preview render "${edited[@]}" --expect-id "$pin" -o failure
 run preview "${edited[@]}" --frames 30 59 -o revised | jq -e '.images|length==2'
 revised=$(jq -er .id "$work/revised/preview.json")
 run render "${edited[@]}" --expect-id "$revised" -o second | jq -e '.reused==2 and .encode_frames==30 and .reuse_audio'
+voice=$(sha256sum "$in/demo/voice.wav" | cut -d' ' -f1)
+jq -e --arg sha "$voice" '.voice_sha256 == $sha' "$work/first/manifest.json" "$work/second/manifest.json"
+[[ ! -e "$work/second/voice.wav" ]]
 run text second -o words
 grep -F 'The second line changed.' "$work/words/text.txt"
 run image second --frame 40 -o still

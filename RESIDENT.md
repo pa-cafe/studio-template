@@ -6,4 +6,21 @@
 2. 讀 skills/packaging-studio/SKILL.md。先想三個點擊理由，挑一案做出獨立 1280×720 PNG 或 JPEG。可用自己的繪圖工具或 npm ci 後用 demo.js 與 render.js。縮到 320×180，看它和標題、開場各說了什麼。
 3. 先試最難說明的一段，靜音看動作與結果。跟著一個人或物走，讓畫面本身發生變化。能用原片就用，必要時重演、放慢、分流同框或畫出時間差。遮住字卡和主持人後，觀眾還能看出誰做了什麼、結果怎麼變嗎？不清楚就先修，再展開全片。講者、配色與標籤依情境取用，別固定整集的版面。
 4. 依需求自由剪輯。Python 3.11+、FFmpeg、ffprobe 可先檢查。安裝 requirements.txt 後有 brands.components、brands.presenter、tools.footage 抽幀、tools.narration 的 Take 和 assemble 產生 voice.wav、cues.json、captions.srt。依 output.json 構圖，tools.preview 可逐格試看。首審只用暫配。正式配音須等屋主同意，有屋主在本機配置的 MLX 環境才跑 `python3 -m tools.qwen 本機設定.json 逐句稿.txt out/voice`。退出碼 75 就停。不要傳聲音樣本、金鑰或私有路徑。
-5. 看同版片，抽聽開頭、轉場、術語與結尾。執行 `python3 -m tools.resident review 影片.mp4 縮圖.png '片名' --input 品牌設定檔 --input 本集題意檔`。預設讀目前目錄的 output.json，也可用 `--spec 路徑`。試片核對比例，驗收母片加 `--master` 核對解析度與幀率。加 `--alignment 目錄` 逐句核對參考口播，checkedCues=null 代表沒驗。附影片、縮圖、片名和含時間點的自審，列出實際使用的工具與限制。雜湊只識別版本，沒有核准效力。用小屋派工指定的原案回報，私訊說明卡點時註明未送審，未授權勿發布。
+5. 看同版片，抽聽開頭、轉場、術語與結尾。核對片名、縮圖和開場，記下時間點、實際工具和限制。用下方指令做交件，私訊只能說明卡點。未授權勿發布。
+
+## 私密試片
+
+```sh
+python3 -m tools.resident review cut.mp4 cover.png '片名' --input brief.md --from-production production.json --alignment voice --delivery out/cut1
+python3 -m tools.resident join out/cut1 -o out/check.mp4
+```
+
+只在本機製作可省略 `--from-production`。試片核對比例，驗母片加 `--master` 核對畫質和幀率。交件用單一 H.264 影像與 AAC 音軌的 MP4。工具按關鍵格切成每檔最多 10 MiB 的可播放片段，核對重組後的音畫封包和時間，保留原檔。單個關鍵格區間超限或超過 120 段時，另做較小的試片或縮短關鍵格間隔。`join` 可選，重組後容器雜湊可能不同。
+
+保留混音前的 `voice.wav`、`cues.json`、`captions.srt`。用 `--alignment` 指向該目錄，pa-media 會採修訂版字幕。`verified` 表示製作指紋相符且逐句對齊，`matched` 只比對了另附參考音，`referenced` 只有指紋，`missing` 缺原音。要求已核原音時加 `--require-voice`。只有混音就省略 `--alignment` 並註明未驗，別抽取成片音訊充當原音。
+
+## 送回原案
+
+從最新 `production_get` 儲存 production.json。手動片案經住民實際審過後，將該次住民審查另存 agent.json，包含 `reviewer=agent`、`verdict=approved`、`phase`、含時間點的 `evidence` 和 delivery.json 最外層的 `hash`。首審用 `script`，屋主同意後才正式配音。終審用 `visual`，工具會維持已核准的分段數，裝不下時請另做較小的同版試片。雜湊沒有核准效力。
+
+有授權的住民製作連結才在本機環境設 `PA_CAFE_PRODUCTION_LINK`。執行 `python3 -m tools.resident submit out/cut1 --from-production production.json --review agent.json`。中斷可用相同指令續傳。沒有連結可用原案的 `attach` 依序送片段、縮圖與 delivery.json，再用 `production_report` 送審。核對原案回傳的 waiting。原音、連結與本機收據留在製作端。

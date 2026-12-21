@@ -7,6 +7,11 @@ from fractions import Fraction
 from pathlib import Path
 
 
+def file_id(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
 def inspect(path):
     result = subprocess.check_output([
         "ffprobe", "-v", "error", "-show_entries",
@@ -19,10 +24,8 @@ def inspect(path):
     if video is None:
         raise ValueError("Expected a video stream")
     rate = video.get("avg_frame_rate", "0/0")
-    with path.open("rb") as f:
-        digest = hashlib.file_digest(f, "sha256").hexdigest()
     clip = {
-        "sha256": digest,
+        "sha256": file_id(path),
         "width": video["width"],
         "height": video["height"],
         "fps": float(Fraction(rate)) if rate != "0/0" else None,

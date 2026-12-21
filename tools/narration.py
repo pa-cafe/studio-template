@@ -6,6 +6,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .footage import file_id
+
 RATE = 48000
 
 
@@ -71,15 +73,22 @@ class Take:
 def assemble(takes, duration, output):
     voice = np.zeros(round(duration * RATE), dtype=np.float32)
     cues = []
+    sources = []
     end = 0
     for take in takes:
         path = take.source
+        if path.resolve() == (output / "voice.wav").resolve():
+            raise ValueError("Keep the source recording outside the assembly target")
         offset = round(take.at * RATE)
+        digest = file_id(path)
         src = samples(path)
+        if digest != file_id(path):
+            raise ValueError("Recording changed during assembly")
         first = round(take.in_point * RATE)
         last = round(take.out_point * RATE) if take.out_point is not None else len(src)
         if first < 0 or first >= last or last > len(src):
             raise ValueError(f"Invalid source range: {path}")
+        sources.append(dict(sha256=digest, at=offset, first=first, end=last))
         clip = src[first:last].copy()
         ramp = np.linspace(0, 1, min(240, len(clip) // 2), dtype=np.float32)
         if len(ramp) and first:
@@ -108,4 +117,7 @@ def assemble(takes, duration, output):
     wav(output / "voice.wav", voice)
     (output / "captions.srt").write_text(srt(cues), encoding="utf8")
     (output / "cues.json").write_text(json.dumps(cues, ensure_ascii=False, indent=2))
+    record = dict(voice_sha256=file_id(output / "voice.wav"), cues_sha256=file_id(output / "cues.json"),
+                  sampleRate=RATE, takes=sources)
+    (output / "narration.json").write_text(json.dumps(record, indent=2) + "\n")
     return voice, cues

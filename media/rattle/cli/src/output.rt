@@ -323,11 +323,12 @@ pub fn render(work: &str, movie: &Movie, args: &[String], stage: &str) -> Answer
     movie.check(work)?;
     let cache = cache::store(dir.as_str(), parts.as_slice(), budget)?;
     let details = format!(
-        "\"status\":\"rendered\",{},{},\"sha256\":\"{}\",\"cues_sha256\":\"{}\",\"cache\":{}",
+        "\"status\":\"rendered\",{},{},\"sha256\":\"{}\",\"cues_sha256\":\"{}\",\"voice_sha256\":\"{}\",\"cache\":{}",
         movie.details(),
         plan::stats(parts.as_slice()),
         checksum,
         movie.script_hash,
+        movie.voice_hash,
         cache
     );
     let manifest = format!(

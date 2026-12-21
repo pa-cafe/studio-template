@@ -1,7 +1,7 @@
 import json
 from hashlib import sha256
 
-from .check import file_id
+from .footage import file_id
 
 
 def review_draft(beats, previews, supporting):
