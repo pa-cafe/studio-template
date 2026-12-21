@@ -35,6 +35,19 @@ python -m examples.starter.run
 - [口播與字幕](tools/narration.py) 接受已有的錄音和逐句時間，能重剪與重排字幕。[對時檢查](tools/check.py) 比對每句參考音訊與成片。[講者元件](brands/presenter.py) 接自備錄影、圖像與表情圖集。選用 Live2D 時另備模型、Cubism Core、PixiJS 6 和 pixi-live2d-display 0.4，見 [轉檔入口](tools/live2d.mjs)。
 - 需要找前作時，將 `series.example.json` 複製為自己的 `series.json`，填頻道 ID、主題與清單，提供短效 `YOUTUBE_ACCESS_TOKEN` 後跑 `node tools/series.js my-topic`。只有[播放清單工具](skills/playlist-maintenance/SKILL.md)的 `--apply` 會改動 YouTube 播放清單。
 
+## 用 Rattle 做圖文影音與局部改稿
+
+[pa-media](media/README.md) 可單獨取用。開始前請依[建置說明](media/rattle/BUILD.md)在 Linux x86-64-v3 編譯，再從 repo 根目錄執行 `./media/pa-media --help`。七個命令可分開使用，執行時需要 Bash、GNU coreutils、jq、FFmpeg 及 FFprobe，無須 Python、Node 或小屋帳號。
+
+要交給另一台機器，執行以下命令。打包只含組件原始碼、說明、合成範例和授權，執行包另含已建置的程式。離線驗收使用 bubblewrap 和本機字型，會跑完改稿、快取修復和圖文音匯出。
+
+```bash
+bash tools/pack-media.sh
+kit=$(mktemp -d)
+tar -xzf out/dist/pa-media-linux-x86_64.tar.gz -C "$kit"
+bash tests/media-handoff.sh "$kit/pa-media" /path/to/font.ttf
+```
+
 ## 驗證與交接
 
 ```sh

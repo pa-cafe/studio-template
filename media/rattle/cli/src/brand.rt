@@ -1,0 +1,145 @@
+use std::fs;
+use crate::base::{Answer, copy, digest, directory, execute, file, invoke, option, sha, size};
+
+#[derive(Drop)]
+pub struct Brand {
+    pub ink: u32,
+    pub cream: u32,
+    pub gold: u32,
+    pub name: String,
+    pub logo: String,
+    pub visual: String,
+    pub identity: String,
+    originals: Vec<(String, String)>,
+}
+
+impl Brand {
+    #[unconfined]
+    pub fn check(&self, work: &str) -> Answer<()> {
+        for pair in &self.originals {
+            if sha(work, pair.0.as_str())?.as_str() != pair.1.as_str() {
+                return Err("brand_changed");
+            }
+        }
+        Ok(())
+    }
+}
+
+fn color(raw: &str) -> Answer<u32> {
+    let Ok(value) = u32::from_str_radix(raw, 16) else {
+        return Err("invalid_brand");
+    };
+    Ok(value)
+}
+
+#[unconfined]
+fn watch(work: &str, path: &str, brand: &mut Brand) -> Answer<String> {
+    let Ok(n) = size(path) else {
+        return Err("invalid_brand");
+    };
+    if n == 0 || n > 10485760 {
+        return Err("invalid_brand");
+    }
+    let hash = sha(work, path)?;
+    brand.originals.push((path.to_string(), hash.clone()));
+    Ok(hash)
+}
+
+#[unconfined]
+fn asset(work: &str, src: &str, local: bool, name: &str, out: &str, brand: &mut Brand) -> Answer<()> {
+    if local {
+        let path = format!("{}/{}", src, name);
+        let hash = watch(work, path.as_str(), brand)?;
+        copy(path.as_str(), out)?;
+        if sha(work, out)? != hash {
+            return Err("brand_changed");
+        }
+    } else {
+        let reply = format!("{}/reply", work);
+        let b64 = format!("{}/base64", work);
+        if execute(&[
+            "jq",
+            "-ej",
+            "--arg",
+            "key",
+            name,
+            ".files[$key] | select(type==\"string\" and length>0)",
+            src,
+        ])
+        .is_err()
+            || fs::rename(reply.as_str(), b64.as_str()).is_err()
+            || execute(&["base64", "-d", b64.as_str()]).is_err()
+            || fs::rename(reply.as_str(), out).is_err()
+        {
+            return Err("invalid_brand");
+        }
+    }
+    Ok(())
+}
+
+#[unconfined]
+pub fn load(work: &str, args: &[String]) -> Answer<Brand> {
+    let mut brand = Brand {
+        ink: 0x11263a,
+        cream: 0xfff9e9,
+        gold: 0xffbb67,
+        name: String::new(),
+        logo: String::new(),
+        visual: String::new(),
+        identity: String::new(),
+        originals: Vec::new(),
+    };
+    let path = option(args, "--brand");
+    let pin = option(args, "--brand-sha256");
+    if !pin.is_empty() && (path.is_empty() || directory(path)) {
+        return Err("brand_file_required");
+    }
+    if path.is_empty() {
+        return Ok(brand);
+    }
+    if fs::symlink_metadata(path).is_err() {
+        return Err("brand_missing");
+    }
+    let source = file(path);
+    let local = directory(path);
+    let mut package = String::new();
+    if !local {
+        let stamp = watch(work, source.as_str(), &mut brand)?;
+        if !pin.is_empty() && stamp.as_str() != pin {
+            return Err("brand_hash_mismatch");
+        }
+        let filter = "if length!=1 then error(\"one brand\") else .[0] end |\nselect(.version==1 and (.id|type==\"string\" and test(\"^[a-z0-9][a-z0-9-]{0,47}$\")) and (.files|type==\"object\" and length<=48 and (.[\"BRAND.md\"]|type==\"string\" and length>0) and (keys|all(test(\"^[a-zA-Z0-9_-]+(\\\\.expressions)?\\\\.[A-Za-z0-9]+$\"))))) | .id";
+        let Ok(id) = invoke(work, &["jq", "-esr", filter, source.as_str()]) else {
+            return Err("invalid_brand");
+        };
+        package = format!("\"id\":\"{}\",\"sha256\":\"{}\",", id.as_str().trim(), stamp);
+    }
+    let style = format!("{}/brand.json", work);
+    asset(
+        work,
+        source.as_str(),
+        local,
+        "brand.json",
+        style.as_str(),
+        &mut brand,
+    )?;
+    let filter = "def color: if type==\"string\" and test(\"^#[0-9a-fA-F]{6}$\") then .[1:] else error(\"color\") end;\ndef png: if type==\"string\" and test(\"^[a-zA-Z0-9_-]+\\\\.png$\") then . else error(\"png\") end;\nif length!=1 then error(\"one brand\") else .[0] end | select(type==\"object\") |\n(.host|png) as $host | ((.logo//$host)|png), ((.ink//\"#11263a\")|color), ((.cream//\"#fff9e9\")|color), ((.gold//\"#ffbb67\")|color), ((.forest//\"#19534e\")|color), ((.name//\"\")|if type==\"string\" and length<=40 and (explode|all(.>=32)) then . else error(\"name\") end)";
+    let Ok(data) = invoke(work, &["jq", "-esr", filter, style.as_str()]) else {
+        return Err("invalid_brand");
+    };
+    let mut fields = data.as_str().split('\n');
+    let name = fields.next().ok_or("invalid_brand")?;
+    brand.ink = color(fields.next().ok_or("invalid_brand")?)?;
+    brand.cream = color(fields.next().ok_or("invalid_brand")?)?;
+    brand.gold = color(fields.next().ok_or("invalid_brand")?)?;
+    let _ = color(fields.next().ok_or("invalid_brand")?)?;
+    brand.name = fields.next().ok_or("invalid_brand")?.to_string();
+    let png = format!("{}/logo.png", work);
+    asset(work, source.as_str(), local, name, png.as_str(), &mut brand)?;
+    let picture = sha(work, png.as_str())?;
+    brand.visual = digest(work, format!("{}{}", data, picture).as_str())?;
+    brand.identity = format!("\"brand\":{{{}\"visual\":\"{}\"}},", package, brand.visual);
+    brand.logo = png;
+    brand.check(work)?;
+    Ok(brand)
+}

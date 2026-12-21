@@ -1,0 +1,142 @@
+use crate::base::{Answer, add, exec, field, invoke, option, sha, copy, file};
+use crate::{art, brand};
+
+#[unconfined]
+pub fn probe(work: &str, source: &str) -> Answer<String> {
+    let data = invoke(
+        work,
+        &[
+            "ffprobe",
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-select_streams",
+            "V:0",
+            "-show_entries",
+            "stream=width,height,pix_fmt,codec_name,avg_frame_rate,r_frame_rate,nb_frames,start_pts,time_base:stream_side_data=rotation",
+            "-of",
+            "default=nw=1",
+            source,
+        ],
+    )?;
+    if data.is_empty() {
+        return Err("no_image");
+    }
+    Ok(data)
+}
+
+pub fn dimensions(stream: &str) -> Answer<(usize, usize)> {
+    let Ok(w) = field(stream, "width").parse::<usize>() else {
+        return Err("image_size");
+    };
+    let Ok(h) = field(stream, "height").parse::<usize>() else {
+        return Err("image_size");
+    };
+    if w == 0 || h == 0 || w > 16384 || h > 16384 || w * h > 67108864 {
+        return Err("image_size");
+    }
+    let rotation = field(stream, "rotation");
+    if !rotation.is_empty() && rotation != "0" {
+        return Err("rotated_video");
+    }
+    Ok((w, h))
+}
+
+#[unconfined]
+pub fn font(work: &str, source: &str) -> Answer<String> {
+    if source.is_empty() {
+        return Err("font_required");
+    }
+    let hash = sha(work, source)?;
+    let dst = format!("{}/font", work);
+    copy(source, dst.as_str())?;
+    if sha(work, dst.as_str())? != hash {
+        return Err("font_changed");
+    }
+    Ok(hash)
+}
+
+#[unconfined]
+pub fn export(work: &str, args: &[String], source: &str, target: &str) -> Answer<String> {
+    let info = probe(work, source)?;
+    let (w, h) = dimensions(info.as_str())?;
+    let codec = field(info.as_str(), "codec_name");
+    let raw = option(args, "--frame");
+    let pic = codec == "png" || codec == "mjpeg" || codec == "webp";
+    let mut filter = String::new();
+    let origin = if raw.is_empty() {
+        if !pic {
+            return Err("frame_required");
+        }
+        "\"source\":\"image\"".to_string()
+    } else {
+        if pic {
+            return Err("unexpected_frame");
+        }
+        let Ok(n) = raw.parse::<u32>() else {
+            return Err("frame_out_of_range");
+        };
+        filter = format!("select=eq(n\\,{}),setpts=PTS-STARTPTS,", n);
+        format!("\"source\":\"video\",\"frame\":{}", n)
+    };
+    let kit = brand::load(work, args)?;
+    let title = option(args, "--title");
+    let font_path = option(args, "--font");
+    let mut more = String::new();
+    if !title.is_empty() || !kit.name.is_empty() {
+        if font_path.is_empty() {
+            return Err("font_required");
+        }
+        let hash = font(work, file(font_path).as_str())?;
+        more = format!("\"font_sha256\":\"{}\",", hash);
+    } else if !font_path.is_empty() {
+        return Err("unused_font");
+    }
+    let mut layers = Vec::new();
+    if !kit.logo.is_empty() {
+        if w < 320 || h < 320 {
+            return Err("image_too_small");
+        }
+        layers.push(art::signature(work, &kit, w)?);
+    }
+    if !title.is_empty() {
+        layers.push(art::label(work, &kit, title, w, h, true, 0)?);
+        let stamp = crate::base::digest(work, title)?;
+        more.push_str(format!("\"title_sha256\":\"{}\",", stamp).as_str());
+    }
+    let mut cmd = Vec::new();
+    add(
+        &mut cmd,
+        &[
+            "ffmpeg",
+            "-v",
+            "error",
+            "-nostdin",
+            "-protocol_whitelist",
+            "file",
+            "-i",
+            source,
+        ],
+    );
+    let format = field(info.as_str(), "pix_fmt");
+    let pixels = if format.starts_with("rgba") || format.starts_with("yuva") || format == "pal8" {
+        "rgba"
+    } else {
+        "rgb24"
+    };
+    art::overlays(&mut cmd, layers.as_slice(), filter.as_str(), pixels);
+    add(
+        &mut cmd,
+        &["-frames:v", "1", "-threads", "1", "-pix_fmt", pixels, target],
+    );
+    exec(cmd.as_slice())?;
+    if !std::fs::metadata(target).is_ok() {
+        return Err("frame_out_of_range");
+    }
+    kit.check(work)?;
+    Ok(format!(
+        "{}{}{},\"width\":{},\"height\":{}",
+        kit.identity, more, origin, w, h
+    ))
+}

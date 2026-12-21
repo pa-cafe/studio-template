@@ -1,0 +1,128 @@
+use crate::base::{Answer, field, invoke, option};
+use media::audio::{fits, sample};
+
+#[unconfined]
+pub fn probe(work: &str, source: &str) -> Answer<String> {
+    let rows = invoke(
+        work,
+        &[
+            "ffprobe",
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-select_streams",
+            "a:0",
+            "-show_entries",
+            "stream=sample_rate,time_base,duration_ts,codec_name,channels",
+            "-of",
+            "default=nw=1",
+            source,
+        ],
+    )?;
+    if rows.is_empty() {
+        return Err("no_audio");
+    }
+    Ok(rows)
+}
+
+pub fn samples(rows: &str) -> Answer<u64> {
+    let Some((a, b)) = field(rows, "time_base").split_once('/') else {
+        return Err("audio_time_base");
+    };
+    let Ok(num) = a.parse::<u64>() else {
+        return Err("audio_time_base");
+    };
+    let Ok(den) = b.parse::<u64>() else {
+        return Err("audio_time_base");
+    };
+    let Ok(n) = field(rows, "duration_ts").parse::<u64>() else {
+        return Err("audio_length");
+    };
+    if den == 0 || num == 0 || num > 100000 || den > 1000000000 || n > 10000000000000 / num {
+        return Err("audio_time_base");
+    }
+    Ok((n * num * 48000 + den / 2) / den)
+}
+
+pub fn point(value: &str) -> Answer<u64> {
+    let Ok(ms) = value.parse::<u32>() else {
+        return Err("audio_range");
+    };
+    Ok(sample(ms))
+}
+
+#[unconfined]
+pub fn export(work: &str, args: &[String], source: &str, target: &str) -> Answer<String> {
+    let start_arg = option(args, "--start-ms");
+    let end_arg = option(args, "--end-ms");
+    let start = if start_arg.is_empty() {
+        0
+    } else {
+        point(start_arg)?
+    };
+    let meta = probe(work, source)?;
+    let limit = samples(meta.as_str())?;
+    let end = if end_arg.is_empty() {
+        limit
+    } else {
+        point(end_arg)?
+    };
+    if !fits(start, end, limit) {
+        return Err("audio_range");
+    }
+    let filter = format!("aresample=48000,atrim=start_sample={}:end_sample={}", start, end);
+    invoke(
+        work,
+        &[
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-i",
+            source,
+            "-map_metadata",
+            "-1",
+            "-map",
+            "0:a:0",
+            "-af",
+            filter.as_str(),
+            "-c:a",
+            "pcm_s16le",
+            target,
+        ],
+    )?;
+    let check = probe(work, target)?;
+    let channels = field(check.as_str(), "channels");
+    if field(check.as_str(), "sample_rate") != "48000"
+        || field(check.as_str(), "codec_name") != "pcm_s16le"
+        || channels != field(meta.as_str(), "channels")
+        || samples(check.as_str())? != end - start
+    {
+        return Err("audio_range");
+    }
+    let video = invoke(
+        work,
+        &[
+            "ffprobe",
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-select_streams",
+            "V:0",
+            "-show_entries",
+            "stream=codec_type",
+            "-of",
+            "default=nw=1",
+            source,
+        ],
+    )?;
+    let kind = if video.is_empty() { "audio" } else { "video" };
+    Ok(format!(
+        "\"source\":\"{}\",\"rate\":48000,\"channels\":{},\"samples\":[{},{}]",
+        kind, channels, start, end
+    ))
+}

@@ -1,0 +1,213 @@
+use std::fs;
+use crate::base::{Answer, execute, invoke, quoted, field};
+use crate::image;
+use crate::plan::Movie;
+
+#[unconfined]
+fn pcm(work: &str, path: &str) -> Answer<Vec<i16>> {
+    let raw = format!("{}/check.pcm", work);
+    execute(&[
+        "ffmpeg",
+        "-nostdin",
+        "-v",
+        "error",
+        "-xerror",
+        "-y",
+        "-protocol_whitelist",
+        "file",
+        "-i",
+        path,
+        "-map",
+        "0:a:0",
+        "-ac",
+        "1",
+        "-ar",
+        "16000",
+        "-f",
+        "s16le",
+        raw.as_str(),
+    ])?;
+    let Ok(data) = fs::read(raw.as_str()) else {
+        return Err("audio_decode");
+    };
+    let mut out = Vec::with_capacity(data.len() / 2);
+    for pair in data.as_slice().chunks_exact(2) {
+        if pair.len() != 2 {
+            return Err("audio_decode");
+        }
+        out.push(i16::from_le_bytes([pair[0], pair[1]]));
+    }
+    Ok(out)
+}
+
+fn score(reference: &[i16], mix: &[i16], at: usize, stride: usize) -> u128 {
+    if at > mix.len() || reference.len() > mix.len() - at || stride == 0 || reference.len() > 0xffffffff {
+        return 0;
+    }
+    let mut xx = 0i64;
+    let mut xy = 0i64;
+    let mut yy = 0i64;
+    let mut n = 0usize;
+    while n < reference.len() {
+        let x = reference[n] as i64;
+        let y = mix[at + n] as i64;
+        xx = xx.saturating_add(x * x);
+        yy = yy.saturating_add(y * y);
+        xy = xy.saturating_add(x * y);
+        n = n.saturating_add(stride);
+    }
+    if xx <= 0 || yy <= 0 || xy <= 0 {
+        return 0;
+    }
+    let mut a = xx as u128;
+    let mut b = yy as u128;
+    let mut d = xy as u128;
+    while a > 10000000000000000 || b > 10000000000000000 || d > 10000000000000000 {
+        a /= 2;
+        b /= 2;
+        d /= 2;
+    }
+    let den = a.saturating_mul(b);
+    if den == 0 {
+        return 0;
+    }
+    d.saturating_mul(d).saturating_mul(1000000) / den
+}
+
+fn alignment(reference: &[i16], mix: &[i16], a: usize, b: usize) -> Answer<String> {
+    if a >= b || b > reference.len() || b - a > mix.len() {
+        return Err("cue_audio_range");
+    }
+    let clip = &reference[a..b];
+    let low = a.saturating_sub(5333);
+    let high = (mix.len() - (b - a)).min(a.saturating_add(5333));
+    let step = ((b - a) / 1024).max(1);
+    let mut best = a;
+    let mut peak = score(clip, mix, a, step);
+    if peak < 999800 {
+        for at in low..=high {
+            let value = score(clip, mix, at, step);
+            if value > peak {
+                best = at;
+                peak = value;
+            }
+        }
+    }
+    let exact = score(clip, mix, best, 1);
+    let distance = best.abs_diff(a);
+    if exact < 422500 || distance > 533 {
+        return Err("voice_mismatch");
+    }
+    let sign = if best < a { "-" } else { "" };
+    let mut corr = 0u32;
+    for n in 650u32..=1000u32 {
+        if (n as u128) * (n as u128) <= exact {
+            corr = n;
+        }
+    }
+    Ok(format!(
+        "\"offsetMs\":{}{}.{:04},\"correlation\":{}.{:03}",
+        sign,
+        distance / 16,
+        (distance % 16) * 625,
+        corr / 1000,
+        corr % 1000
+    ))
+}
+
+#[unconfined]
+fn packets(work: &str, movie: &Movie, video: &str) -> Answer<String> {
+    let data = invoke(
+        work,
+        &[
+            "ffprobe",
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "packet=pts,dts,duration,flags",
+            "-of",
+            "csv=p=0",
+            video,
+        ],
+    )?;
+    let mut keys = String::new();
+    let mut n = 0u64;
+    let mut i = 0usize;
+    for row in data.as_str().lines() {
+        if n >= movie.count as u64 {
+            return Err("frame_count");
+        }
+        let mut values = row.split(',');
+        let stamp = (n * 3000).to_string();
+        if values.next() != Some(stamp.as_str())
+            || values.next() != Some(stamp.as_str())
+            || values.next() != Some("3000")
+        {
+            return Err("packet_timing");
+        }
+        let key = values.next().ok_or("packet_flags")?.contains('K');
+        if i >= movie.bounds.len() || key != (movie.bounds[i] == n) {
+            return Err("keyframe_boundary");
+        }
+        if key {
+            if !keys.is_empty() {
+                keys.push(',');
+            }
+            keys.push_str(n.to_string().as_str());
+            i += 1;
+        }
+        n += 1;
+    }
+    if n != movie.count as u64 || i != movie.bounds.len().saturating_sub(1) {
+        return Err("frame_count");
+    }
+    Ok(keys)
+}
+
+#[unconfined]
+pub fn check(work: &str, movie: &Movie, video: &str, hash: &str) -> Answer<String> {
+    let stream = image::probe(work, video)?;
+    let meta = stream.as_str();
+    let (w, h) = image::dimensions(meta)?;
+    if w != movie.w
+        || h != movie.h
+        || field(meta, "time_base") != "1/90000"
+        || field(meta, "codec_name") != "h264"
+        || field(meta, "avg_frame_rate") != "30/1"
+    {
+        return Err("output_format");
+    }
+    let keys = packets(work, movie, video)?;
+    let reference = pcm(work, movie.voice.as_str())?;
+    let mix = pcm(work, video)?;
+    if reference.len().abs_diff(mix.len()) > 533 {
+        return Err("audio_length");
+    }
+    let mut cues = String::new();
+    for cue in &movie.cues {
+        let a = (cue.start as usize).checked_mul(16).ok_or("cue_audio_range")?;
+        let b = (cue.end as usize).checked_mul(16).ok_or("cue_audio_range")?;
+        let score = alignment(reference.as_slice(), mix.as_slice(), a, b)?;
+        if !cues.is_empty() {
+            cues.push(',');
+        }
+        cues.push_str(
+            format!(
+                "{{\"start\":{}.{:03},\"end\":{}.{:03},\"text\":{},{}}}",
+                cue.start / 1000,
+                cue.start % 1000,
+                cue.end / 1000,
+                cue.end % 1000,
+                quoted(cue.line.as_str()),
+                score
+            )
+            .as_str(),
+        );
+    }
+    Ok(format!(
+        "{{\"sha256\":\"{}\",\"width\":{},\"height\":{},\"fps\":30,\"frames\":{},\"keyframes\":[{}],\"time_base\":\"1/90000\",\"cues\":[{}]}}",
+        hash, w, h, movie.count, keys, cues
+    ))
+}

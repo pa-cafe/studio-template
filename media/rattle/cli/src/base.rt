@@ -1,0 +1,186 @@
+use std::io::{self, Write};
+use std::fs;
+
+pub type Answer<T> = Result<T, &'static str>;
+
+#[unconfined]
+pub fn execute(args: &[&str]) -> Answer<()> {
+    for arg in args {
+        if arg.contains('\0') {
+            return Err("invalid_argument");
+        }
+    }
+    print!("{}\0", args.len());
+    for arg in args {
+        print!("{}\0", arg);
+    }
+    io::stdout().flush().unwrap();
+    let mut status = String::new();
+    io::stdin().read_line(&mut status).unwrap();
+    if status.as_str() != "0\n" {
+        return Err("tool_failed");
+    }
+    Ok(())
+}
+
+#[unconfined]
+pub fn invoke(work: &str, args: &[&str]) -> Answer<String> {
+    execute(args)?;
+    let path = format!("{}/reply", work);
+    let Ok(reply) = fs::read_to_string(path.as_str()) else {
+        return Err("reply_failed");
+    };
+    Ok(reply)
+}
+
+pub fn field<'a>(data: &'a str, name: &str) -> &'a str {
+    for line in data.lines() {
+        if let Some((key, value)) = line.split_once('=') {
+            if key == name {
+                return value;
+            }
+        }
+    }
+    ""
+}
+
+pub fn file(name: &str) -> String {
+    if name.starts_with('/') {
+        name.to_string()
+    } else {
+        format!("./{}", name)
+    }
+}
+
+pub fn quoted(raw: &str) -> String {
+    let mut out = String::new();
+    out.push('"');
+    for c in raw.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            _ => {
+                if c as u32 >= 32 {
+                    out.push(c);
+                } else {
+                    out.push(' ');
+                }
+            }
+        }
+    }
+    out.push('"');
+    out
+}
+
+#[unconfined]
+pub fn write(path: &str, data: &str) -> Answer<()> {
+    if fs::write(path, data).is_err() {
+        return Err("write_failed");
+    }
+    Ok(())
+}
+
+#[unconfined]
+pub fn size(path: &str) -> Answer<u64> {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return Err("missing_file");
+    };
+    if !meta.is_file() {
+        return Err("expected_file");
+    }
+    Ok(meta.len())
+}
+
+#[unconfined]
+pub fn directory(path: &str) -> bool {
+    if let Ok(meta) = fs::symlink_metadata(path) {
+        meta.is_dir()
+    } else {
+        false
+    }
+}
+
+#[unconfined]
+pub fn sha(work: &str, path: &str) -> Answer<String> {
+    size(path)?;
+    let response = invoke(work, &["sha256sum", "-z", "--", path])?;
+    let Some((hash, _)) = response.as_str().split_once(' ') else {
+        return Err("hash_failed");
+    };
+    if hash.len() != 64 {
+        return Err("hash_failed");
+    }
+    Ok(hash.to_string())
+}
+
+#[unconfined]
+pub fn digest(work: &str, content: &str) -> Answer<String> {
+    let path = format!("{}/digest", work);
+    write(path.as_str(), content)?;
+    sha(work, path.as_str())
+}
+
+pub fn index(args: &[String], key: &str) -> usize {
+    let mut i = if !args.is_empty() && args[0].as_str() == "cache" {
+        1
+    } else {
+        2
+    };
+    while i < args.len() {
+        let arg = args[i].as_str();
+        if arg == key {
+            return i;
+        }
+        i += 1;
+        if arg == "--frames" {
+            while i < args.len() && !args[i].as_str().starts_with('-') {
+                i += 1;
+            }
+        } else if arg != "--draft" && i < args.len() {
+            i += 1;
+        }
+    }
+    args.len()
+}
+
+pub fn option<'a>(args: &'a [String], key: &str) -> &'a str {
+    let i = index(args, key);
+    if i < args.len() && i + 1 < args.len() {
+        return args[i + 1].as_str();
+    }
+    ""
+}
+
+pub fn millis(value: &str) -> Answer<u32> {
+    if let Ok(n) = value.parse::<u32>() {
+        Ok(n)
+    } else {
+        Err("invalid_milliseconds")
+    }
+}
+
+#[unconfined]
+pub fn copy(source: &str, target: &str) -> Answer<()> {
+    if fs::copy(source, target).is_err() {
+        return Err("copy_failed");
+    }
+    Ok(())
+}
+
+pub fn add(args: &mut Vec<String>, words: &[&str]) {
+    for word in words {
+        args.push(word.to_string());
+    }
+}
+
+#[unconfined]
+pub fn exec(args: &[String]) -> Answer<()> {
+    let mut words = Vec::new();
+    for arg in args {
+        words.push(arg.as_str());
+    }
+    execute(words.as_slice())
+}

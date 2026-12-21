@@ -1,0 +1,13 @@
+pub fn at(n: u64, start: u64, end: u64, id: u32) -> u32
+    ensures inside { start ≤ n → n < end → result ≡ id }
+    ensures before { n < start → result ≡ 0 }
+    ensures after { end ≤ n → result ≡ 0 }
+{
+    if start <= n && n < end { id } else { 0 }
+}
+
+pub fn fits(previous: u64, start: u64, end: u64, limit: u64) -> bool
+    ensures { (result ≡ true) ↔ ((previous ≤ start) × (start < end) × (end ≤ limit)) }
+{
+    previous <= start && start < end && end <= limit
+}
