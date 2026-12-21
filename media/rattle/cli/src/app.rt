@@ -1,0 +1,228 @@
+use std::fs;
+use crate::base::{Answer, directory, file, invoke, option, quoted, sha, size, write};
+use crate::text;
+
+fn output<'a>(args: &'a [String]) -> &'a str {
+    let short = option(args, "-o");
+    if short.is_empty() {
+        option(args, "--output")
+    } else {
+        short
+    }
+}
+
+fn validate(args: &[String]) -> Answer<()> {
+    if args.is_empty() {
+        return Err("command");
+    }
+    let command = args[0].as_str();
+    let cache = command == "cache";
+    let movie = command == "plan" || command == "render" || command == "preview";
+    if !cache && !movie && command != "text" && command != "image" && command != "audio" {
+        return Err("command");
+    }
+    if !cache && (args.len() < 2 || args[1].is_empty()) {
+        return Err("expected_input");
+    }
+    let mut i = if cache { 1 } else { 2 };
+    while i < args.len() {
+        let key = args[i].as_str();
+        let allowed = match key {
+            "-o" | "--output" => !cache && command != "plan",
+            "--beat" => command == "text",
+            "--start-ms" | "--end-ms" => command == "audio",
+            "--font" | "--title" | "--frame" => command == "image",
+            "--brand" | "--brand-sha256" => command == "image" || movie,
+            "--cues" | "--base" | "--draft" => movie,
+            "--frames" => command == "preview",
+            "--cache-dir" => command == "render" || command == "plan" || cache,
+            "--expect-id" | "--cache-mib" => command == "render",
+            "--trim-to-mib" => cache,
+            _ => false,
+        };
+        if !allowed {
+            return Err("arguments");
+        }
+        if crate::base::index(args, key) != i {
+            return Err("duplicate_option");
+        }
+        i += 1;
+        if key == "--draft" {
+            continue;
+        }
+        if i == args.len() || args[i].is_empty() {
+            return Err("arguments");
+        }
+        if key == "--frames" {
+            if args[i].as_str().starts_with('-') {
+                return Err("frame_out_of_range");
+            }
+            while i < args.len() && !args[i].as_str().starts_with('-') {
+                i += 1;
+            }
+        } else {
+            i += 1;
+        }
+    }
+    if !option(args, "-o").is_empty() && !option(args, "--output").is_empty() {
+        return Err("duplicate_option");
+    }
+    if !cache && command != "plan" && output(args).is_empty() {
+        return Err("expected_output");
+    }
+    if command == "preview" && option(args, "--frames").is_empty() {
+        return Err("expected_frames");
+    }
+    Ok(())
+}
+
+#[unconfined]
+fn asset(work: &str, args: &[String], stage: &str) -> Answer<String> {
+    if args.len() < 2 {
+        return Err("expected_input");
+    }
+    let kind = args[0].as_str();
+    let filename = match kind {
+        "text" => "text.txt",
+        "image" => "image.png",
+        "audio" => "audio.wav",
+        _ => return Err("command"),
+    };
+    let mut source = file(args[1].as_str());
+    let mut origin = String::new();
+    let mut expected = String::new();
+    if directory(source.as_str()) {
+        let manifest = format!("{}/manifest.json", source);
+        let (name, key) = if kind == "text" {
+            ("cues.json", "cues_sha256")
+        } else {
+            ("revision.mp4", "sha256")
+        };
+        let filter = "select(.status==\"rendered\") | .id, .[$key] | select(type==\"string\" and test(\"^[0-9a-f]{64}$\"))";
+        let Ok(ids) = invoke(
+            work,
+            &["jq", "-er", "--arg", "key", key, filter, manifest.as_str()],
+        ) else {
+            return Err("render_changed");
+        };
+        let Some((id, hash)) = ids.as_str().trim_end().split_once('\n') else {
+            return Err("render_changed");
+        };
+        origin = format!("\"render_id\":\"{}\",", id);
+        expected.push_str(hash);
+        source = format!("{}/{}", source, name);
+    }
+    let before = sha(work, source.as_str())?;
+    if !expected.is_empty() && before != expected {
+        return Err("render_changed");
+    }
+    let target = format!("{}/{}", stage, filename);
+    let details = match kind {
+        "image" => crate::image::export(work, args, source.as_str(), target.as_str())?,
+        "audio" => crate::audio::export(work, args, source.as_str(), target.as_str())?,
+        "text" => text::export(work, source.as_str(), target.as_str(), option(args, "--beat"))?,
+        _ => return Err("command"),
+    };
+    if sha(work, source.as_str())? != before {
+        return Err("inputs_changed");
+    }
+    let checksum = sha(work, target.as_str())?;
+    let bytes = size(target.as_str())?;
+    let output = quoted(output(args));
+    let receipt = format!(
+        "{{\"kind\":\"{}\",{}{},\"inputs\":{{\"source\":\"{}\"}},\"file\":\"{}\",\"sha256\":\"{}\",\"bytes\":{}}}",
+        kind, origin, details, before, filename, checksum, bytes
+    );
+    write(format!("{}/receipt.json", stage).as_str(), receipt.as_str())?;
+    Ok(format!(
+        "{{\"status\":\"exported\",\"kind\":\"{}\",\"output\":{},\"file\":\"{}\",\"sha256\":\"{}\",\"bytes\":{}}}",
+        kind, output, filename, checksum, bytes
+    ))
+}
+
+#[unconfined]
+fn command(work: &str, args: &[String]) -> Answer<String> {
+    if args.is_empty()
+        || (args.len() <= 2
+            && args
+                .iter()
+                .any(|word| word.as_str() == "--help" || word.as_str() == "-h"))
+    {
+        return Ok("pa-media  |  local media components\n\n  pa-media text <storyboard.json|cues.json|render-dir> [--beat ID] -o DIR\n  pa-media image <image|video|render-dir> [--frame N] [--title TEXT --font FILE] -o DIR\n  pa-media audio <audio|video|render-dir> [--start-ms MS] [--end-ms MS] -o DIR\n  pa-media plan <input-dir> [--cache-dir DIR]\n  pa-media preview <input-dir> --frames N [N ...] -o DIR\n  pa-media render <input-dir> [--expect-id ID] [--cache-dir DIR] [--cache-mib N] -o DIR\n  pa-media cache [--cache-dir DIR] [--trim-to-mib N]\n\n  plan, preview, render   [--cues FILE] [--base FILE] [--draft]\n  these jobs and image    [--brand DIR|FILE] [--brand-sha256 SHA256]\n  input-dir               source.png or source.mp4, voice.wav, cues.json, font.ttf/otf/ttc, optional mix.wav\n  output                  new directory only. Frames start at zero. End times are exclusive.".to_string());
+    }
+    validate(args)?;
+    if args[0].as_str() == "cache" {
+        let dir = crate::cache::root(args);
+        let limit = crate::cache::limit(option(args, "--trim-to-mib"), true)?;
+        let stats = crate::cache::inspect(dir.as_str(), limit)?;
+        let data = stats.as_str().strip_prefix('{').ok_or("cache_stats")?;
+        return Ok(format!(
+            "{{\"status\":\"cache\",\"directory\":{},{}",
+            quoted(dir.as_str()),
+            data
+        ));
+    }
+    if args[0].as_str() == "plan" {
+        let movie = crate::plan::load(work, args)?;
+        let mut parts = movie.parts(work, work)?;
+        let dir = crate::cache::root(args);
+        crate::cache::lookup(work, dir.as_str(), parts.as_mut_slice(), false)?;
+        movie.check(work)?;
+        return Ok(format!(
+            "{{\"status\":\"ready\",{},{}}}",
+            movie.details(),
+            crate::plan::stats(parts.as_slice())
+        ));
+    }
+    let dst = output(args).trim_end_matches('/');
+    if dst.is_empty() || fs::symlink_metadata(dst).is_ok() {
+        return Err("output_exists");
+    }
+    let stage = format!("{}.pa-media-{}", file(dst), std::process::id());
+    if let Some((dir, _)) = stage.as_str().rsplit_once('/') {
+        if fs::create_dir_all(dir).is_err() {
+            return Err("output_directory");
+        }
+    }
+    if fs::create_dir(stage.as_str()).is_err() {
+        return Err("stage_exists");
+    }
+    let result = match args[0].as_str() {
+        "preview" | "render" => match crate::plan::load(work, args) {
+            Err(code) => Err(code),
+            Ok(movie) => {
+                if args[0].as_str() == "preview" {
+                    crate::output::preview(work, &movie, args, stage.as_str())
+                } else {
+                    crate::output::render(work, &movie, args, stage.as_str())
+                }
+            }
+        },
+        _ => asset(work, args, stage.as_str()),
+    };
+    if result.is_ok() && fs::symlink_metadata(dst).is_err() && fs::rename(stage.as_str(), dst).is_ok() {
+        return result;
+    }
+    let _ = fs::remove_dir_all(stage.as_str());
+    if result.is_ok() {
+        return Err("output_exists");
+    }
+    result
+}
+
+#[unconfined]
+pub fn run() {
+    let mut words = std::env::args().skip(2);
+    let work = words.next().unwrap();
+    let mut args = Vec::new();
+    for word in words {
+        args.push(word);
+    }
+    match command(work.as_str(), args.as_slice()) {
+        Ok(report) => print!("done\0{}\0", report.as_str().trim_end()),
+        Err(code) => {
+            print!("done\0{{\"status\":\"rejected\",\"code\":\"{}\"}}\0", code);
+            std::process::exit(2);
+        }
+    }
+}

@@ -1,0 +1,205 @@
+use std::fs::{self, File};
+use std::time::SystemTime;
+use crate::base::{Answer, copy, directory, file, option, sha, size};
+
+#[derive(Drop)]
+pub struct Piece {
+    pub start: u64,
+    pub end: u64,
+    pub key: String,
+    pub path: String,
+    pub hash: String,
+    pub reused: bool,
+}
+
+#[derive(Drop)]
+struct Entry {
+    path: String,
+    key: String,
+    hash: String,
+    bytes: u64,
+    time: SystemTime,
+}
+
+pub fn root(args: &[String]) -> String {
+    let arg = option(args, "--cache-dir");
+    let path = if arg.is_empty() { "out/render-cache" } else { arg };
+    format!("{}/pa-media-native-v1", file(path))
+}
+
+pub fn limit(value: &str, trim: bool) -> Answer<u64> {
+    if value.is_empty() {
+        return Ok(if trim { u64::MAX } else { 64 * 1048576 });
+    }
+    let Ok(mib) = value.parse::<u32>() else {
+        return Err("cache_limit");
+    };
+    if !trim && mib == 0 {
+        return Err("cache_limit");
+    }
+    Ok(mib as u64 * 1048576)
+}
+
+fn checksum(text: &str) -> bool {
+    text.len() == 64 && text.chars().all(|c| c >= '0' && c <= '9' || c >= 'a' && c <= 'f')
+}
+
+#[unconfined]
+fn lock(dir: &str) -> Answer<File> {
+    if !directory(dir) {
+        return Err("cache_directory");
+    }
+    let Ok(handle) = File::open(dir) else {
+        return Err("cache_open");
+    };
+    if handle.lock().is_err() {
+        return Err("cache_lock");
+    }
+    Ok(handle)
+}
+
+#[unconfined]
+fn list(dir: &str) -> Answer<Vec<Entry>> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Err("cache_read");
+    };
+    let mut files = Vec::new();
+    for next in entries {
+        let Ok(item) = next else {
+            return Err("cache_read");
+        };
+        let Ok(name) = item.file_name().into_string() else {
+            continue;
+        };
+        let Some(stem) = name.as_str().strip_suffix(".mp4") else {
+            continue;
+        };
+        let Some((key, hash)) = stem.split_once('.') else {
+            continue;
+        };
+        if !checksum(key) || !checksum(hash) {
+            continue;
+        }
+        let Ok(meta) = item.metadata() else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        let Ok(time) = meta.modified() else {
+            return Err("cache_time");
+        };
+        files.push(Entry {
+            path: format!("{}/{}", dir, name),
+            key: key.to_string(),
+            hash: hash.to_string(),
+            bytes: meta.len(),
+            time,
+        });
+    }
+    Ok(files)
+}
+
+#[unconfined]
+pub fn lookup(work: &str, dir: &str, parts: &mut [Piece], materialize: bool) -> Answer<()> {
+    if fs::symlink_metadata(dir).is_err() {
+        return Ok(());
+    }
+    let guard = lock(dir)?;
+    let files = list(dir)?;
+    for entry in &files {
+        for part in &mut *parts {
+            if part.key.as_str() != entry.key.as_str() || part.reused {
+                continue;
+            }
+            let src = entry.path.as_str();
+            if entry.bytes == 0 || sha(work, src)?.as_str() != entry.hash.as_str() {
+                continue;
+            }
+            if materialize {
+                copy(src, part.path.as_str())?;
+                let Ok(handle) = File::open(src) else {
+                    return Err("cache_open");
+                };
+                if handle.set_modified(SystemTime::now()).is_err() {
+                    return Err("cache_touch");
+                }
+            }
+            part.hash = entry.hash.clone();
+            part.reused = true;
+        }
+    }
+    drop(guard);
+    Ok(())
+}
+
+#[unconfined]
+fn prune(dir: &str, budget: u64) -> Answer<String> {
+    let mut entries = list(dir)?;
+    entries.as_mut_slice().sort_by_key(|e| e.time);
+    let mut bytes = 0u64;
+    let mut removed = 0usize;
+    for entry in &entries {
+        let Some(sum) = bytes.checked_add(entry.bytes) else {
+            return Err("cache_size");
+        };
+        bytes = sum;
+    }
+    for entry in &entries {
+        if bytes <= budget {
+            break;
+        }
+        if fs::remove_file(entry.path.as_str()).is_err() {
+            return Err("cache_remove");
+        }
+        bytes = bytes.saturating_sub(entry.bytes);
+        removed = removed.saturating_add(1);
+    }
+    Ok(format!(
+        "{{\"bytes\":{},\"entries\":{},\"evicted\":{}}}",
+        bytes,
+        entries.len().saturating_sub(removed),
+        removed
+    ))
+}
+
+#[unconfined]
+pub fn inspect(dir: &str, budget: u64) -> Answer<String> {
+    if fs::symlink_metadata(dir).is_err() {
+        return Ok("{\"bytes\":0,\"entries\":0,\"evicted\":0}".to_string());
+    }
+    let guard = lock(dir)?;
+    let stats = prune(dir, budget)?;
+    drop(guard);
+    Ok(stats)
+}
+
+#[unconfined]
+pub fn store(dir: &str, parts: &[Piece], budget: u64) -> Answer<String> {
+    if fs::create_dir_all(dir).is_err() {
+        return Err("cache_directory");
+    }
+    let guard = lock(dir)?;
+    let pending = format!("{}/.writing-{}.part", dir, std::process::id());
+    for part in parts {
+        if part.reused || size(part.path.as_str())? > budget {
+            continue;
+        }
+        if !checksum(part.key.as_str()) || !checksum(part.hash.as_str()) {
+            return Err("cache_invalid");
+        }
+        let path = format!("{}/{}.{}.mp4", dir, part.key, part.hash);
+        if fs::symlink_metadata(pending.as_str()).is_ok() {
+            return Err("cache_busy");
+        }
+        if copy(part.path.as_str(), pending.as_str()).is_err()
+            || fs::rename(pending.as_str(), path.as_str()).is_err()
+        {
+            let _ = fs::remove_file(pending.as_str());
+            return Err("cache_store");
+        }
+    }
+    let stats = prune(dir, budget)?;
+    drop(guard);
+    Ok(stats)
+}

@@ -1,0 +1,12 @@
+pub fn changed(old: u32, new: u32) -> bool
+    ensures { (result ≡ true) ↔ (old ≢ new) }
+{
+    old != new
+}
+
+pub fn blend(base: u8, ink: u8, opacity: u8) -> u8
+    ensures { result ≡ (base * (255 - opacity) + ink * opacity + 127) / 255 }
+{
+    let alpha = opacity as u32;
+    ((base as u32 * (255 - alpha) + ink as u32 * alpha + 127) / 255) as u8
+}

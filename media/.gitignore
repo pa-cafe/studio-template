@@ -1,0 +1,10 @@
+node_modules/
+out/
+.room/
+.env
+.venv-*/
+.ruff_cache/
+.DS_Store
+
+__pycache__/
+.venv/

@@ -1,0 +1,11 @@
+pub fn sample(ms: u32) -> u64
+    ensures { result ≡ ms * 48 }
+{
+    ms as u64 * 48
+}
+
+pub fn fits(start: u64, end: u64, limit: u64) -> bool
+    ensures { (result ≡ true) ↔ ((start < end) × (end ≤ limit)) }
+{
+    start < end && end <= limit
+}
