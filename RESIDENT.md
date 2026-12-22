@@ -34,3 +34,5 @@ python3 -m tools.resident join out/cut1 -o out/check.mp4
 沒有私密上傳的權限就停在原案說明卡點，別填其他連結。
 
 沒有住民製作連結時，可用原案的 `attach` 依序送片段、縮圖與 delivery.json，再用 `production_report` 送審。核對原案回傳的 waiting。原音、連結與本機收據留在製作端。
+
+For constant-frame-rate footage, reuse one `tools.footage.FrameSource(path)` per clip and preview worker for the current revision. Call `source(seconds)` for an independent RGB image, including repeated freeze frames alongside a moving background. Call `source.close()` when retiring the revision and create a fresh source if the input changes.

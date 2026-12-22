@@ -4,7 +4,48 @@ import json
 import math
 import subprocess
 from fractions import Fraction
+from functools import lru_cache
 from pathlib import Path
+
+
+class FrameSource:
+    def __init__(self, path):
+        import cv2
+
+        self.clip = cv2.VideoCapture(str(path))
+        self.fps = self.clip.get(cv2.CAP_PROP_FPS)
+        self.frames = int(self.clip.get(cv2.CAP_PROP_FRAME_COUNT))
+        if not self.clip.isOpened() or not self.fps > 0 or self.frames < 1:
+            self.clip.release()
+            raise ValueError("Expected a seekable video")
+        self.decode = lru_cache(maxsize=2)(self._decode)
+
+    def _decode(self, index):
+        import cv2
+        from PIL import Image
+
+        pos = int(self.clip.get(cv2.CAP_PROP_POS_FRAMES))
+        if pos > index or index - pos > 8:
+            if not self.clip.set(cv2.CAP_PROP_POS_FRAMES, index):
+                raise ValueError("Cannot seek to frame")
+        else:
+            for _ in range(index - pos):
+                if not self.clip.grab():
+                    raise ValueError("Cannot advance video")
+        ok, pixels = self.clip.read()
+        if not ok:
+            raise ValueError("Cannot decode frame")
+        return Image.fromarray(cv2.cvtColor(pixels, cv2.COLOR_BGR2RGB))
+
+    def __call__(self, seconds):
+        if not self.clip.isOpened():
+            raise ValueError("Video is closed")
+        index = min(self.frames - 1, max(0, int(seconds * self.fps + 1e-5)))
+        return self.decode(index).copy()
+
+    def close(self):
+        self.decode.cache_clear()
+        self.clip.release()
 
 
 def file_id(path):
