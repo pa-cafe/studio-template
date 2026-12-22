@@ -102,7 +102,8 @@ class Submission(unittest.TestCase):
             self.desk.film = {**self.film, key: 2}
             with self.subTest(key=key), self.assertRaises(ValueError):
                 submit(self.folder, self.film, self.proof, self.desk)
-        for changes in [dict(waiting="script"), dict(scheduled=True), dict(shoot={"mode": "mixed"}),
+        for changes in [dict(waiting="script"), dict(scheduled=True, starter={"id": "x"}), dict(stage="uploaded"),
+                        dict(shoot={"mode": "mixed"}),
                         dict(storyboard={"beats": [{"id": "opening", "narration": "Keep this"}]})]:
             self.desk.film = {**self.film, **changes}
             with self.subTest(changes=changes), self.assertRaises(ValueError):
@@ -126,6 +127,46 @@ class Submission(unittest.TestCase):
         self.assertEqual(desk.reports[0]["stage"], "visuals")
         self.assertEqual(desk.reports[0]["reviews"], [proof])
         self.assertNotIn("privacy", desk.reports[0])
+
+    def test_scheduled_video_stops_at_the_script_then_at_its_private_upload(self):
+        link = "https://youtu.be/private1"
+        film = dict(self.film, scheduled=True)
+        self.desk.film = film.copy()
+        with self.assertRaises(ValueError):
+            submit(self.folder, film, self.proof, self.desk, link)
+        self.assertEqual(submit(self.folder, film, self.proof, self.desk)["waiting"], "script")
+        self.assertEqual(self.desk.reports[0]["stage"], "visuals")
+        self.assertNotIn("privacy", self.desk.reports[0])
+
+        script = dict(reviewer="user", phase="script", verdict="approved", hash=self.data["hash"])
+        ready = dict(self.desk.film, stage="voiced", revision=4, waiting=None, reviews=[script])
+        folder = self.root / "final"
+        data = self.prepare(ready, folder)
+        proof = dict(self.proof, phase="visual", hash=data["hash"])
+        desk = Desk(ready)
+        for bad in (None, "", "http://youtu.be/private1", "https://me@youtu.be/private1", "https://youtu.be/a b"):
+            with self.subTest(link=bad), self.assertRaises(ValueError):
+                submit(folder, ready, proof, desk, bad)
+        self.assertEqual(desk.files, {})
+        desk.stop = "production_report"
+        with self.assertRaises(InterruptedError):
+            submit(folder, ready, proof, desk, link)
+        with self.assertRaises(ValueError):
+            submit(folder, ready, proof, desk, "https://youtu.be/another")
+        self.assertEqual(submit(folder, ready, proof, desk, link)["waiting"], "final")
+        self.assertEqual(len(desk.reports), 1)
+        report = desk.reports[0]
+        self.assertEqual((report["stage"], report["privacy"]), ("uploaded", "private"))
+        self.assertEqual(report["artifacts"][0], dict(kind="youtube", label="private-upload", url=link))
+
+        returned = dict(desk.film, waiting=None, revision=6,
+                        reviews=[script, dict(reviewer="user", phase="visual", verdict="needs-work")])
+        folder = self.root / "again"
+        data = self.prepare(returned, folder)
+        desk = Desk(returned)
+        submit(folder, returned, dict(proof, hash=data["hash"]), desk, "https://video.example/private2")
+        self.assertEqual([(a["kind"], a.get("url")) for a in desk.reports[0]["artifacts"] if a["label"] == "private-upload"],
+                         [("preview-url", "https://video.example/private2")])
 
     def test_only_the_assigned_room_receives_media(self):
         with self.assertRaises(ValueError):

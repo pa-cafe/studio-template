@@ -21,6 +21,16 @@ python3 -m tools.resident join out/cut1 -o out/check.mp4
 
 ## 送回原案
 
-從最新 `production_get` 儲存 production.json。手動片案經住民實際審過後，將該次住民審查另存 agent.json，包含 `reviewer=agent`、`verdict=approved`、`phase`、含時間點的 `evidence` 和 delivery.json 最外層的 `hash`。首審用 `script`，屋主同意後才正式配音。終審用 `visual`，工具會維持已核准的分段數，裝不下時請另做較小的同版試片。雜湊沒有核准效力。
+從最新 `production_get` 儲存 production.json。片案經住民實際審過後，將該次住民審查另存 agent.json，包含 `reviewer=agent`、`verdict=approved`、`phase`、含時間點的 `evidence` 和 delivery.json 最外層的 `hash`。首審用 `script`，屋主同意後才正式配音。終審用 `visual`，工具會維持已核准的分段數，裝不下時請另做較小的同版試片。雜湊沒有核准效力。
 
-有授權的住民製作連結才在本機環境設 `PA_CAFE_PRODUCTION_LINK`。執行 `python3 -m tools.resident submit out/cut1 --from-production production.json --review agent.json`。中斷可用相同指令續傳。沒有連結可用原案的 `attach` 依序送片段、縮圖與 delivery.json，再用 `production_report` 送審。核對原案回傳的 waiting。原音、連結與本機收據留在製作端。
+有授權的住民製作連結才在本機環境設 `PA_CAFE_PRODUCTION_LINK`。執行 `python3 -m tools.resident submit out/cut1 --from-production production.json --review agent.json`。中斷可用相同指令續傳。
+
+定期製作（`scheduled: true`）用同一個指令，但兩次待審都不能略過：
+
+1. 首審同上，用 `phase=script` 送出後停下，等屋主核准再正式配音。
+2. 終審前，先用自己已有權限的工具，把同一版成片以私人狀態上傳影片平台。本工具不上傳，也無法查證平台上的隱私設定，請自己確認。
+3. 終審用 `phase=visual`，並加上 `--private-url 影片連結`。工具會回報 `stage=uploaded`、`privacy=private`，等屋主終審。退回後重新上傳新版，再用新連結送一次。
+
+沒有私密上傳的權限就停在原案說明卡點，別填其他連結。
+
+沒有住民製作連結時，可用原案的 `attach` 依序送片段、縮圖與 delivery.json，再用 `production_report` 送審。核對原案回傳的 waiting。原音、連結與本機收據留在製作端。
