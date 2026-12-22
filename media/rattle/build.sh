@@ -11,7 +11,7 @@ if [[ ${2:-} == --fetch ]]; then
     action=fetch
     options=()
 fi
-bwrap --unshare-all "${network[@]}" --die-with-parent --ro-bind /usr /usr --symlink usr/lib lib --symlink usr/lib lib64 \
+bwrap --unshare-all "${network[@]}" --die-with-parent --ro-bind /usr /usr --symlink usr/lib lib --symlink usr/lib64 lib64 \
     --symlink usr/bin bin --dev /dev --proc /proc --ro-bind /etc/passwd /etc/passwd \
     --ro-bind /etc/group /etc/group --tmpfs /tmp --bind "$PWD/upstream" /src \
     --ro-bind "$root" /src/rattle/pamedia --bind "$PWD/cache" /cache --ro-bind "$PWD/bazel" /bazel \

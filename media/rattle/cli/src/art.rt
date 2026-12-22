@@ -78,7 +78,7 @@ fn lettering(work: &str, text: &str, mut px: usize, limit: usize) -> Answer<Mask
             return Err("font_size");
         }
         let draw = format!(
-            "drawtext=fontfile={}/font:textfile={}/line:expansion=none:fontsize={}:fontcolor=white:x=24:y=24",
+            "drawtext=fontfile={}/font:textfile={}/line:expansion=none:fontsize={}:fontcolor=white:x=24:y=24,extractplanes=g",
             work, work, px
         );
         execute(&[
@@ -90,7 +90,7 @@ fn lettering(work: &str, text: &str, mut px: usize, limit: usize) -> Answer<Mask
             "-f",
             "lavfi",
             "-i",
-            "color=c=black:s=4096x256:r=1,format=gray",
+            "color=c=black:s=4096x256:r=1,format=gbrp",
             "-vf",
             draw.as_str(),
             "-frames:v",
@@ -106,6 +106,9 @@ fn lettering(work: &str, text: &str, mut px: usize, limit: usize) -> Answer<Mask
         let Ok(data) = fs::read(raw.as_str()) else {
             return Err("font_mask");
         };
+        if data.len() > 0 && data[0] != 0 {
+            return Err("ffmpeg_mask");
+        }
         let mask = crop(data)?;
         if mask.x >= 4096 || mask.width > 4096 {
             return Err("font_mask");
