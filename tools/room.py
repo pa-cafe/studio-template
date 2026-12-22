@@ -9,6 +9,9 @@ from urllib.parse import urlsplit
 from .segments import LIMIT, digest, read_delivery
 
 
+UPLOAD = "private-upload"
+
+
 def read_production(path):
     data = json.loads(path.read_text())
     if isinstance(data, dict) and "result" in data:
@@ -92,17 +95,33 @@ def voice_note(voice, locale):
     }[status]
 
 
-def check_review(data, evidence, film):
+def private_link(address):
+    url = urlsplit(address)
+    if (url.scheme != "https" or not url.hostname or url.username is not None or len(address) > 600
+            or re.search(r"\s", address)):
+        raise ValueError("Use the https link of the private upload")
+    host = url.hostname.removeprefix("www.").removeprefix("m.")
+    return dict(kind="youtube" if host in ("youtube.com", "youtu.be", "studio.youtube.com") else "preview-url",
+                label=UPLOAD, url=address)
+
+
+def check_review(data, evidence, film, private_url=None):
     if (not isinstance(evidence, dict) or set(evidence) != {"phase", "reviewer", "verdict", "hash", "evidence"} or
             evidence["reviewer"] != "agent" or evidence["verdict"] != "approved" or
             evidence["phase"] not in ("script", "visual") or evidence["hash"] != data["hash"] or
             not isinstance(evidence["evidence"], str) or not 0 < len(evidence["evidence"].strip()) <= 2000):
         raise ValueError("Supply an agent review with evidence for this delivery hash")
     final = evidence["phase"] == "visual"
+    uploaded = bool(film.get("scheduled")) and final
+    if uploaded != (private_url is not None):
+        raise ValueError("Pass --private-url for the final review of a scheduled video, and only then")
+    if uploaded:
+        private_link(private_url)
     owner = [r["phase"] for r in film["reviews"] if r["reviewer"] == "user" and r["verdict"] == "approved"]
-    if (film.get("waiting") or film.get("scheduled") or film.get("starter") or film.get("shoot")
+    if (film.get("waiting") or film.get("starter") or film.get("shoot")
             or film.get("replayClip") or film.get("series") == "bw-minimax" or "visual" in owner
-            or film["stage"] in ("uploaded", "packaged", "visual-approved")
+            or film["stage"] in ("packaged", "visual-approved")
+            or (film["stage"] == "uploaded" and not uploaded)
             or film.get("gates", {}).get("final" if final else "script") is False
             or final != ("script" in owner or film.get("gates", {}).get("script") is False)):
         raise ValueError("This project is not open for this private review")
@@ -113,7 +132,7 @@ def check_review(data, evidence, film):
         raise ValueError("Keep the reviewed storyboard. Do not replace its script or change its structure.")
     if not 0 < len(data["review"]["title"].strip()) <= 100:
         raise ValueError("The review title must fit in 100 characters")
-    if len([a for a in film["artifacts"] if not is_manifest(a)]) >= 40:
+    if len(kept(film)) + 1 + uploaded > 40:
         raise ValueError("No room for the delivery receipt in this project")
     return "final" if final else "script"
 
@@ -122,12 +141,20 @@ def is_manifest(artifact):
     return artifact["kind"] == "review" and artifact["label"] == "delivery.json"
 
 
-def submit(folder, film, evidence, room):
+def kept(film):
+    return [{k: v for k, v in a.items() if k != "file"} for a in film["artifacts"]
+            if not is_manifest(a) and a["label"] != UPLOAD]
+
+
+def submit(folder, film, evidence, room, private_url=None):
     data = read_delivery(folder)
     qa = data["review"]
     if qa.get("assignment") != assignment(film):
         raise ValueError("Review this cut with --from-production for this assignment first")
-    gate = check_review(data, evidence, film)
+    gate = check_review(data, evidence, film, private_url)
+    # The room takes a scheduled video's final review only as a private upload.
+    link = private_link(private_url) if private_url is not None else None
+    stage = "uploaded" if link else "visuals"
     target = dict(projectId=film["projectId"], expectedRevision=film["revision"])
     receipt = folder / ".uploads.json"
     key = digest([room.url.scheme, room.url.netloc, room.house, data["hash"]])
@@ -142,11 +169,13 @@ def submit(folder, film, evidence, room):
     def confirmed(result):
         board = result.get("storyboard") or {}
         if (result["revision"] != film["revision"] + 1 or result.get("waiting") != gate
-                or result.get("stage") != "visuals" or not result.get("publish")
+                or result.get("stage") != stage or not result.get("publish")
                 or any(result.get(k) != film[k] for k in ("projectId", "taskId", "furnitureId", "roomId", "assigneeId"))
                 or board.get("hash") != data["hash"] or result["publish"]["thumbnail"] != files.get(data["cover"])
                 or result["publish"]["title"] != qa["title"] or not any(
                     is_manifest(a) and a.get("attachmentId") == files.get("delivery.json") for a in result["artifacts"])
+                or (link and (result.get("privacy") != "private" or not any(
+                    all(a.get(k) == v for k, v in link.items()) for a in result["artifacts"])))
                 or not any(all(r.get(k) == v for k, v in evidence.items()) for r in result["reviews"])
                 or [b.get("clip") for b in board["beats"]] != [files.get(name) for name in names]):
             raise ValueError("Assignment or revision changed. Read the project again.")
@@ -155,7 +184,7 @@ def submit(folder, film, evidence, room):
     current = room.call("production_get", {"projectId": film["projectId"]})["production"]
     if assignment(current) != qa["assignment"]:
         return confirmed(current)
-    check_review(data, evidence, current)
+    check_review(data, evidence, current, private_url)
 
     def send(name, body):
         if name not in files:
@@ -180,11 +209,12 @@ def submit(folder, film, evidence, room):
     manifest = send("delivery.json", (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode())
     publish = {k: v for k, v in current.get("publish", {}).items() if k != "thumbnailFile"}
     publish.update(title=qa["title"], thumbnail=thumbnail)
-    artifacts = [{k: v for k, v in a.items() if k != "file"} for a in current["artifacts"]
-                 if not is_manifest(a)]
+    artifacts = [*([link] if link else []), *kept(current)]
     note = voice_note(qa["voice"], current.get("locale"))
     artifacts.append(dict(kind="review", label="delivery.json", attachmentId=manifest, note=note))
-    report = dict(**target, stage="visuals", waiting=gate, storyboard=dict(hash=data["hash"], beats=beats),
+    report = dict(**target, stage=stage, waiting=gate, storyboard=dict(hash=data["hash"], beats=beats),
                   publish=publish, reviews=[evidence], artifacts=artifacts)
+    if link:
+        report["privacy"] = "private"
     report["requestId"] = "review-" + digest(report)
     return confirmed(room.call("production_report", report)["production"])

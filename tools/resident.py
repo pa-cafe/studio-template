@@ -130,6 +130,7 @@ if __name__ == '__main__':
     send.add_argument('directory', type=Path)
     send.add_argument('--from-production', type=Path, required=True)
     send.add_argument('--review', type=Path, required=True, help='Agent review of this exact delivery')
+    send.add_argument('--private-url', help='Link of the private upload, for the final review of a scheduled video')
     check = sub.add_parser('review')
     check.add_argument('--from-production', type=Path, help='Bind delivery to the assigned desk, resident and project revision')
     check.add_argument('video', type=Path)
@@ -150,7 +151,8 @@ if __name__ == '__main__':
             result = initialize(args)
         elif args.action == 'submit':
             room = Room(os.environ.get('PA_CAFE_PRODUCTION_LINK', ''))
-            result = submit(args.directory, read_production(args.from_production), json.loads(args.review.read_text()), room)
+            result = submit(args.directory, read_production(args.from_production), json.loads(args.review.read_text()), room,
+                            args.private_url)
         elif args.action == 'join':
             result = join(args.directory, args.output)
         elif args.action == 'inspect':
