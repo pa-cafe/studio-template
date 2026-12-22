@@ -5,6 +5,7 @@ import io
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import threading
@@ -13,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from tools.narration import srt
 from tools.encode import encode, output_spec, read_output
 
 
@@ -70,6 +72,53 @@ def export(film, path):
         staged.replace(path)
 
 
+def caption_file(film, cues):
+    path = film.root / "cues.json"
+    if getattr(film, "editable_cues", None) is not cues or path.is_symlink() or not path.is_file() or path not in paths(film):
+        return None
+    rows = json.loads(path.read_text())
+    if rows != json.loads(json.dumps(cues)) or not isinstance(rows, list) or not rows:
+        return None
+    if any(not isinstance(c, list) or len(c) != 3 or not isinstance(c[2], str) for c in rows):
+        return None
+    return path
+
+
+def edit_caption(film, revision, cues, index, text):
+    path = caption_file(film, cues)
+    if not path or type(index) is not int or not 0 <= index < len(cues) or not isinstance(text, str) or not 0 < len(text.strip()) <= 160 or not text.isprintable():
+        raise ValueError("Invalid caption")
+    rows = json.loads(path.read_text())
+    rows[index][2] = text.strip()
+    with tempfile.TemporaryDirectory(dir=path.parent) as folder:
+        draft = Path(folder) / path.name
+        draft.write_text(json.dumps(rows, ensure_ascii=False, indent=2))
+        if fingerprint(film) != revision:
+            raise ValueError("Stale preview")
+        subtitles = film.root / "captions.srt"
+        if subtitles.is_file():
+            if subtitles.is_symlink() or subtitles.read_text() != srt(cues):
+                raise ValueError("Stale subtitle track")
+            sidecar = Path(folder) / subtitles.name
+            sidecar.write_text(srt(rows))
+            sidecar.replace(subtitles)
+        draft.replace(path)
+    return fingerprint(film)
+
+
+def encode_preview(target, fps, length, jpeg, audio):
+    command = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "image2pipe", "-framerate", str(fps),
+               "-c:v", "mjpeg", "-i", "-", "-i", str(audio), "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
+               "-c:v", "libx264", "-threads", "4", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p",
+               "-c:a", "aac", "-t", str(length / fps), "-movflags", "+faststart", str(target)]
+    with subprocess.Popen(command, stdin=subprocess.PIPE) as proc:
+        for n in range(length):
+            proc.stdin.write(jpeg(n))
+        proc.stdin.close()
+        if proc.wait():
+            raise ValueError("Preview encode failed")
+
+
 def serve(film, port, audio_path):
     observed = state(film)
     revision = fingerprint(film)
@@ -92,6 +141,30 @@ def serve(film, port, audio_path):
         with io.BytesIO() as buf:
             im.save(buf, "JPEG", quality=86)
             return buf.getvalue()
+
+    editable = caption_file(film, cues) is not None
+    movie = audio_path.parent / "cache.mp4"
+    encoding = False
+    failed = False
+
+    def next_image(n):
+        with lock:
+            if changed.is_set():
+                raise ValueError("Preview changed")
+            return jpeg(n)
+
+    def build():
+        nonlocal encoding, failed
+        try:
+            output = movie.with_suffix(".partial.mp4")
+            encode_preview(output, film.fps, length, next_image, audio_path)
+            if output.stat().st_size > 64 * 1024 * 1024 or revision != fingerprint(film):
+                raise ValueError("Invalid movie")
+            output.replace(movie)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            failed = True
+        finally:
+            encoding = False
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -117,9 +190,27 @@ def serve(film, port, audio_path):
             path = urlsplit(self.path).path
             if path == "/":
                 return self.send(html.read_bytes(), "text/html; charset=utf-8")
+            match = re.fullmatch(f"/{revision}/movie/([0-9]{{1,10}})", path)
+            if match:
+                nonlocal encoding
+                offset = int(match[1])
+                with lock:
+                    if changed.is_set() or failed:
+                        return self.send_error(409)
+                    if not movie.exists():
+                        if not encoding:
+                            encoding = True
+                            threading.Thread(target=build, daemon=True).start()
+                        return self.send(b"pending", "text/plain", 202)
+                size = movie.stat().st_size
+                if offset >= size:
+                    return self.send_error(416)
+                with movie.open("rb") as source:
+                    source.seek(offset)
+                    return self.send(size.to_bytes(4, "big") + source.read(512 * 1024), "application/octet-stream")
             if path == "/meta":
                 data = dict(revision=revision, target=target, width=film.W, height=film.H, fps=film.fps,
-                            frames=length, cues=cues, token=token,
+                            frames=length, cues=cues, token=token, editable=editable, movie=True,
                             approved=accepted(film, revision))
                 return self.send(json.dumps(data).encode(), "application/json")
             if path == f"/{revision}/audio":
@@ -153,6 +244,28 @@ def serve(film, port, audio_path):
             self.send_error(404)
 
         def do_POST(self):
+            if editable and self.path in (f"/{revision}/caption", f"/{revision}/draft") and self.headers.get("X-Review") == token:
+                try:
+                    size = int(self.headers.get("Content-Length", 0))
+                    if not 0 < size <= 2048:
+                        return self.send_error(400)
+                    data = json.loads(self.rfile.read(size))
+                    with lock:
+                        if self.path.endswith("/draft"):
+                            n, i, text = data["frame"], data["index"], data["text"]
+                            if not (type(i) is int and 0 <= i < len(cues) and type(n) is int and 0 <= n < length and isinstance(text, str) and 0 < len(text) <= 160):
+                                return self.send_error(400)
+                            original = cues[i]
+                            try:
+                                cues[i] = [*original[:2], text]
+                                image = jpeg.__wrapped__(n)
+                            finally:
+                                cues[i] = original
+                            return self.send(image, "image/jpeg")
+                        updated = edit_caption(film, revision, cues, data["index"], data["text"])
+                    return self.send(updated.encode(), "text/plain")
+                except (ValueError, KeyError, TypeError, OSError):
+                    return self.send_error(409)
             if self.path != "/approve" or self.headers.get("X-Review") != token:
                 return self.send_error(403)
             if fingerprint(film) != revision:
