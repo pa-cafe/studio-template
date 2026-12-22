@@ -4,7 +4,7 @@
 
 ## 先跑三秒
 
-測過 Linux x86-64-v3、Bash 5、GNU coreutils、jq 1.8、FFmpeg 與 FFprobe 9。FFmpeg 須有 libx264、AAC、drawtext、overlay 和 PNG。範例另用 lavfi。執行包已含 `out/revise`，下載原始碼的使用者請先依 [建置方式](rattle/BUILD.md) 編譯。無須 Python、Node 或字型服務。以下命令在解壓後的 pa-media 目錄執行。選一個有權使用的本機字型。
+測過 Linux x86-64-v3、Bash 5、GNU coreutils、jq 1.8、FFmpeg 與 FFprobe 9，另以 6.1 跑過一次成片。FFmpeg 須有 libx264、AAC、drawtext、overlay 和 PNG。範例另用 lavfi。執行包已含 `out/revise`，下載原始碼的使用者請先依 [建置方式](rattle/BUILD.md) 編譯。無須 Python、Node 或字型服務。以下命令在解壓後的 pa-media 目錄執行。選一個有權使用的本機字型。
 
 ```bash
 ./pa-media --help
@@ -58,7 +58,7 @@ jq '.[1][2]="The second line changed."' demo/cues.json > edited.json
 
 預設在目前工作目錄的 `out/render-cache/pa-media-native-v1/` 保存壓縮片段與音軌。跨程序與不同工作目錄共用時給 plan、render 和 cache 相同的 `--cache-dir 路徑`。只在可信任的本機使用者之間共享。render 完成時依最近使用時間清理，預設 64 MiB，可用 `--cache-mib 128` 調整。這是整理後的快取容量，不包含成品、記憶體或執行中暫存空間。要清除受管片段可用 `./pa-media cache --trim-to-mib 0`。刪除快取只會讓下次重算。
 
-成功回傳 0 和 JSON，`--help` 例外。可預期的退件回傳 2 和 code，例如 stale_preview、timing_locked、voice_mismatch、render_changed 或 output_exists。其他非零退出碼表示程序或環境異常。失敗時先檢查標準錯誤與輸出目錄，不以中間檔作交付。檔案通過技術檢查後，審查、授權和發布由你的流程決定。
+成功回傳 0 和 JSON，`--help` 例外。可預期的退件回傳 2 和 code，例如 stale_preview、timing_locked、voice_mismatch、render_changed 或 output_exists。`ffmpeg_mask` 表示 FFmpeg 畫出的字幕遮罩底色不是黑色，和字幕長度無關，請換用測過的 FFmpeg 9。其他非零退出碼表示程序或環境異常。失敗時先檢查標準錯誤與輸出目錄，不以中間檔作交付。檔案通過技術檢查後，審查、授權和發布由你的流程決定。
 
 ## 實作範圍
 
