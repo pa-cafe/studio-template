@@ -6,7 +6,7 @@ from pathlib import Path
 from PIL import Image
 
 from tools.encode import encode
-from tools.footage import inspect, still
+from tools.footage import FrameSource, inspect, still
 from tools.handoff import review_draft
 
 
@@ -20,6 +20,22 @@ class FootageTests(unittest.TestCase):
         encode(self.path, frames, (96, 54), 3)
         self.meta = inspect(self.path)
         self.sidecar = self.path.with_suffix(".mp4.json")
+
+    def test_hold_and_play_return_independent_exact_frames(self):
+        clip = FrameSource(self.path)
+        try:
+            held = clip(0)
+            expected = held.tobytes()
+            held.paste("black", (0, 0, 96, 54))
+            for n in (1, 2, 1, 2):
+                self.assertGreater(clip(n / 3).getpixel((10, 10))[n], 110)
+                self.assertEqual(clip(0).tobytes(), expected)
+            self.assertEqual(clip.decode.cache_info().hits, 4)
+            self.assertEqual(clip.decode.cache_info().currsize, 2)
+        finally:
+            clip.close()
+        with self.assertRaises(ValueError):
+            clip(0)
 
     def test_bad_recut_keeps_the_previous_video(self):
         for frames in ([], [Image.new("RGB", (10, 8))]):
