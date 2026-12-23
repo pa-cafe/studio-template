@@ -22,6 +22,13 @@ def read_production(path):
     return film
 
 
+def text_script(film):
+    """A storyboard of words alone. There is nothing to watch, so it fixes no part count for the cut."""
+    beats = film.get("storyboard", {}).get("beats", [])
+    return bool(beats) and all(b.get("narration") and not (b.get("clip") or b.get("frame") or b.get("play"))
+                               for b in beats)
+
+
 def assignment(film):
     keys = ("projectId", "taskId", "roomId", "furnitureId", "assigneeId", "revision")
     if not all(film.get(k) for k in keys):
@@ -126,9 +133,10 @@ def check_review(data, evidence, film, private_url=None):
             or final != ("script" in owner or film.get("gates", {}).get("script") is False)):
         raise ValueError("This project is not open for this private review")
     old = film.get("storyboard", {}).get("beats", [])
-    if old and (any(b.get("title") or b.get("narration") or b.get("play") or b.get("frame")
-                    or b["id"] != f"part-{i:03d}" for i, b in enumerate(old, 1))
-                or (final and len(old) != len(data["parts"]))):
+    if old and not (final and text_script(film)) and (
+            any(b.get("title") or b.get("narration") or b.get("play") or b.get("frame")
+                or b["id"] != f"part-{i:03d}" for i, b in enumerate(old, 1))
+            or (final and len(old) != len(data["parts"]))):
         raise ValueError("Keep the reviewed storyboard. Do not replace its script or change its structure.")
     if not 0 < len(data["review"]["title"].strip()) <= 100:
         raise ValueError("The review title must fit in 100 characters")
