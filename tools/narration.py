@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 
 from .footage import file_id
+from .timing import cue_frame
 
 RATE = 48000
 
@@ -43,10 +44,6 @@ def stamp(seconds):
     m, rest = divmod(rest, 60000)
     s, ms = divmod(rest, 1000)
     return f"{h:02}:{m:02}:{s:02},{ms:03}"
-
-
-def cue_frame(seconds, fps):
-    return (round(seconds * 1000) * fps + 500) // 1000
 
 
 def srt(cues):

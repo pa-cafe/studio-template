@@ -1,0 +1,1 @@
+{"name":"studio-browser-pillow-lab","private":true,"version":"0.0.0","type":"module","engines":{"node":">=22"},"scripts":{"prepare:runtime":"node prepare-runtime.mjs","start":"node server.mjs","test":"node --test protocol.test.mjs","test:browser":"node browser-test.mjs"},"dependencies":{"pyodide":"314.0.8"},"devDependencies":{"puppeteer-core":"26.3.0"}}

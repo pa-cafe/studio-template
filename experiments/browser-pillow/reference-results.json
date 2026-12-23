@@ -1,0 +1,145 @@
+{
+  "date": "2026-12-23",
+  "baseCommit": "51af56b26a317b16c3f9c07bc09c706fc7eaffda",
+  "browser": {
+    "browser": "Chrome/159.0.8154.113",
+    "bytesBeforeRender": {
+      "forbidden": 0,
+      "rejectedMethods": 0,
+      "http://localhost:3197": 8301,
+      "http://127.0.0.1:3198": 3498
+    },
+    "isolation": {
+      "parentBlocked": true,
+      "networkBlocked": true
+    },
+    "downloadedPngBytes": 202119,
+    "cold": {
+      "width": 1280,
+      "height": 720,
+      "pixelsSha256": "342508b6b97decf282ceb06833cafd700c10bcad34ebb0231b5e31662be858a1",
+      "metrics": "1280×720 · 冷啟動 1127 ms · 渲染 190 ms · 197 KiB",
+      "download": true
+    },
+    "bytesAfterCold": {
+      "forbidden": 0,
+      "rejectedMethods": 0,
+      "http://localhost:3197": 8301,
+      "http://127.0.0.1:3198": 14709011
+    },
+    "warm": {
+      "width": 720,
+      "height": 1280,
+      "pixelsSha256": "495218c2fbfb842180b2780d4881eeadeda7839514e95d47fa03a8a6fca89467",
+      "metrics": "720×1280 · 冷啟動 0 ms · 渲染 54 ms · 160 KiB",
+      "download": true
+    },
+    "warmWide": [
+      {
+        "width": 1280,
+        "height": 720,
+        "pixelsSha256": "342508b6b97decf282ceb06833cafd700c10bcad34ebb0231b5e31662be858a1",
+        "metrics": "1280×720 · 冷啟動 0 ms · 渲染 71 ms · 197 KiB",
+        "download": true
+      },
+      {
+        "width": 1280,
+        "height": 720,
+        "pixelsSha256": "342508b6b97decf282ceb06833cafd700c10bcad34ebb0231b5e31662be858a1",
+        "metrics": "1280×720 · 冷啟動 0 ms · 渲染 71 ms · 197 KiB",
+        "download": true
+      },
+      {
+        "width": 1280,
+        "height": 720,
+        "pixelsSha256": "342508b6b97decf282ceb06833cafd700c10bcad34ebb0231b5e31662be858a1",
+        "metrics": "1280×720 · 冷啟動 0 ms · 渲染 70 ms · 197 KiB",
+        "download": true
+      }
+    ],
+    "bytesAfterWarm": {
+      "forbidden": 0,
+      "rejectedMethods": 0,
+      "http://localhost:3197": 8301,
+      "http://127.0.0.1:3198": 14709011
+    },
+    "localInput": {
+      "width": 1280,
+      "height": 720,
+      "pixelsSha256": "342508b6b97decf282ceb06833cafd700c10bcad34ebb0231b5e31662be858a1",
+      "metrics": "1280×720 · 冷啟動 978 ms · 渲染 218 ms · 197 KiB",
+      "download": true
+    },
+    "cancelledActiveWorker": true,
+    "retry": {
+      "width": 1280,
+      "height": 720,
+      "pixelsSha256": "342508b6b97decf282ceb06833cafd700c10bcad34ebb0231b5e31662be858a1",
+      "metrics": "1280×720 · 冷啟動 997 ms · 渲染 190 ms · 197 KiB",
+      "download": true
+    },
+    "invalidRejected": true,
+    "mobileNoHorizontalOverflow": true,
+    "bytesFinal": {
+      "forbidden": 0,
+      "rejectedMethods": 0,
+      "http://localhost:3197": 16602,
+      "http://127.0.0.1:3198": 14990188
+    }
+  },
+  "native": {
+    "python": "3.14.7",
+    "pillow": "12.2.0",
+    "samples": 5,
+    "rows": [
+      {
+        "aspect": "16:9",
+        "frame": "right",
+        "caption": "先找主角",
+        "width": 1280,
+        "height": 720,
+        "pngBytes": 204934,
+        "pixelsSha256": "a286a60277dd7c985b7af153ad16be15c3212457cf7f254e6159581efb01ed0b",
+        "medianRenderMs": 51.01470899535343,
+        "browserComparison": {
+          "pixelsSha256": "342508b6b97decf282ceb06833cafd700c10bcad34ebb0231b5e31662be858a1",
+          "meanAbsolutePerChannel": [
+            0.07904405381944445,
+            0.07265842013888889,
+            0.0643359375
+          ],
+          "maxDifferencePerChannel": [
+            193,
+            172,
+            147
+          ],
+          "bbox": [
+            167,
+            41,
+            722,
+            659
+          ]
+        }
+      },
+      {
+        "aspect": "9:16",
+        "frame": "right",
+        "caption": "框往右移",
+        "width": 720,
+        "height": 1280,
+        "pngBytes": 168063,
+        "pixelsSha256": "e123ce035e05209cff58e0d83be4efd81632a20e90bbacb54483451b2954ac86",
+        "medianRenderMs": 31.21095901587978
+      }
+    ]
+  },
+  "runtimeRawBytes": 14568342,
+  "estimatedRuntimeGzipBytes": 7354503,
+  "verification": {
+    "protocolTests": 2,
+    "nativePythonTests": 56,
+    "browserEndToEnd": "pass",
+    "physicalMobile": "not tested",
+    "production": "not tested"
+  }
+}
