@@ -10,7 +10,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 from .encode import output_spec, read_output, verify_output
 from .footage import file_id, inspect
-from .room import Room, assignment, read_production, submit
+from .room import Room, assignment, read_production, submit, text_script
 from .segments import digest, join, package
 from .voice import reference
 
@@ -104,8 +104,9 @@ def review(video, cover, title, alignment=None, inputs=(), *, spec=None, master=
         data.update(output=spec, master=master)
     if production is not None:
         data['assignment'] = assignment(production)
-        if any(r['reviewer'] == 'user' and r['phase'] == 'script' and r['verdict'] == 'approved'
-               for r in production.get('reviews', [])):
+        if not text_script(production) and any(
+                r['reviewer'] == 'user' and r['phase'] == 'script' and r['verdict'] == 'approved'
+                for r in production.get('reviews', [])):
             data['reviewedParts'] = len(production.get('storyboard', {}).get('beats', []))
     data['hash'] = digest(data)
     return data

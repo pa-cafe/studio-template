@@ -128,6 +128,24 @@ class Submission(unittest.TestCase):
         self.assertEqual(desk.reports[0]["reviews"], [proof])
         self.assertNotIn("privacy", desk.reports[0])
 
+    def test_first_cut_follows_an_approved_text_script(self):
+        words = {"beats": [{"id": "hook", "title": "Hook", "narration": "Beans cost more."}]}
+        film = dict(self.film, stage="script-approved", revision=3, storyboard=words,
+                    reviews=[dict(reviewer="user", phase="script", verdict="approved")])
+        folder = self.root / "text"
+        data = self.prepare(film, folder)
+        proof = dict(self.proof, phase="visual", hash=data["hash"])
+        for beat in (dict(words["beats"][0], clip="b" * 48), dict(id="hook", title="Hook", frame="b" * 48)):
+            changed = dict(film, storyboard={"beats": [beat]})
+            with self.subTest(beat=beat), self.assertRaises(ValueError):
+                submit(folder, changed, proof, Desk(changed))
+        waiting = dict(film, reviews=[])
+        with self.assertRaises(ValueError):
+            submit(folder, waiting, dict(proof, phase="script"), Desk(waiting))
+        desk = Desk(film)
+        self.assertEqual(submit(folder, film, proof, desk)["waiting"], "final")
+        self.assertEqual(len(desk.reports[0]["storyboard"]["beats"]), len(data["parts"]))
+
     def test_scheduled_video_stops_at_the_script_then_at_its_private_upload(self):
         link = "https://youtu.be/private1"
         film = dict(self.film, scheduled=True)
