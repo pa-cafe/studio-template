@@ -1,0 +1,14 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>PA Cafe Studio | 本機試剪</title><link rel="stylesheet" href="/style.css"></head><body>
+<main><header><p class="eyebrow">PA CAFE / STUDIO LAB</p><h1>讓素材留在這台電腦。</h1><p>免裝 Python。直接用小屋的品牌元件裁切出一張可下載的審片圖。</p></header>
+<section class="layout"><form id="recipe"><label>比例<select id="aspect"><option>16:9</option><option>9:16</option></select></label>
+<label>取景<select id="frame"><option value="center">畫面置中</option><option value="right">靠右保留主角</option></select></label>
+<label>字幕（既有示範字型）<select id="caption"><option>先找主角</option><option>直接置中</option><option>框往右移</option><option>主角回到畫面</option></select></label>
+<label>本機素材（選填，PNG / JPG / WebP）<input id="source" type="file" accept="image/png,image/jpeg,image/webp"></label>
+<p class="hint">上限 8 MB / 1,200 萬像素。沒選檔就用小屋窗景。素材不會傳到伺服器。</p>
+<div class="actions"><button id="render" type="submit">產生試片圖</button><button id="cancel" type="button" disabled>取消</button></div>
+<p id="status" role="status" aria-live="polite">首次製作才載入 Python。</p>
+<a id="download" download="studio-preview.png" hidden>下載 PNG</a></form>
+<section class="preview" aria-label="成品預覽"><span class="eyebrow">LOCAL PREVIEW</span><img id="preview" alt="本機產出的審片圖" hidden><p id="empty">選比例、取景，再按產生。</p><p id="metrics" aria-live="polite"></p></section></section>
+<p class="hint">獨立 Sandbox · 無帳號 · 免上傳 · 非正式交片</p>
+</main><iframe id="runner" title="隔離製作端" sandbox="allow-scripts allow-same-origin" hidden></iframe><script type="module" src="/app.mjs"></script>
+</body></html>

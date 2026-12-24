@@ -2,7 +2,7 @@ from functools import lru_cache
 
 from PIL import Image, ImageDraw, ImageFont
 
-from tools.narration import cue_frame
+from tools.timing import cue_frame
 
 
 def place(canvas, pic, x, y, scale=1, angle=0):
